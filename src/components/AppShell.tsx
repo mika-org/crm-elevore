@@ -6,7 +6,7 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 
 interface AppShellProps {
-  title: string;
+  title?: string;
   subtitle?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
@@ -34,26 +34,28 @@ export default function AppShell({ title, subtitle, actions, children }: AppShel
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center">
+      <div className="min-h-screen bg-[#F4F0FD] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-3 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs text-slate-400 font-medium tracking-wide">Memuat Elevore CRM...</p>
+          <div className="w-8 h-8 border-3 border-[#7033F5] border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs text-slate-500 font-semibold tracking-wide">Memuat Elevore CRM...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-100/70 font-sans text-slate-800">
+    <div className="min-h-screen flex bg-[#F4F0FD] text-slate-900 font-sans">
       {/* Sidebar Navigasi Kiri */}
       <Sidebar user={user} />
 
       {/* Konten Utama Kanan */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen overflow-x-hidden">
         <Header title={title} subtitle={subtitle} user={user}>
           {actions}
         </Header>
-        <main className="p-6 md:p-8 flex-1">{children}</main>
+        <main className="p-4 sm:p-6 lg:p-7 flex-1 space-y-6">
+          {children}
+        </main>
       </div>
     </div>
   );
