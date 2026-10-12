@@ -24,7 +24,7 @@ export default function LeadsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
-  // Modal State
+  // Modal State Tambah
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({
     title: '',
@@ -38,6 +38,22 @@ export default function LeadsPage() {
     notes: '',
   });
   const [submitting, setSubmitting] = useState(false);
+
+  // Modal State Edit
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editFormData, setEditFormData] = useState({
+    title: '',
+    contactName: '',
+    company: '',
+    email: '',
+    phone: '',
+    source: 'WEBSITE',
+    status: 'BARU',
+    estimatedValue: '',
+    notes: '',
+  });
+  const [editSubmitting, setEditSubmitting] = useState(false);
 
   const fetchLeads = async () => {
     try {
@@ -85,6 +101,47 @@ export default function LeadsPage() {
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleOpenEdit = (lead: any) => {
+    setEditingId(lead.id);
+    setEditFormData({
+      title: lead.title || '',
+      contactName: lead.contactName || '',
+      company: lead.company || '',
+      email: lead.email || '',
+      phone: lead.phone || '',
+      source: lead.source || 'WEBSITE',
+      status: lead.status || 'BARU',
+      estimatedValue: String(lead.estimatedValue || 0),
+      notes: lead.notes || '',
+    });
+    setIsEditModalOpen(true);
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingId) return;
+    setEditSubmitting(true);
+    try {
+      const res = await fetch(`/api/leads/${editingId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editFormData),
+      });
+
+      if (res.ok) {
+        setIsEditModalOpen(false);
+        setEditingId(null);
+        fetchLeads();
+      } else {
+        alert('Gagal memperbarui data prospek.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat menyimpan perubahan prospek.');
+    } finally {
+      setEditSubmitting(false);
     }
   };
 
@@ -243,8 +300,15 @@ export default function LeadsPage() {
                             </span>
                           )}
                           <button
+                            onClick={() => handleOpenEdit(lead)}
+                            className="p-1 text-slate-400 hover:text-indigo-600 rounded transition-colors cursor-pointer"
+                            title="Edit Prospek"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
                             onClick={() => handleDelete(lead.id)}
-                            className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
                             title="Hapus Prospek"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -380,6 +444,138 @@ export default function LeadsPage() {
               className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
             >
               {submitting ? 'Menyimpan...' : 'Simpan Prospek'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Edit Prospek */}
+      <Modal
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+        title="Edit Data Prospek"
+        subtitle="Perbarui rincian calon klien, estimasi deal, dan status tindak lanjut"
+      >
+        <form onSubmit={handleEditSubmit} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Judul / Kebutuhan Prospek *</label>
+            <input
+              type="text"
+              required
+              value={editFormData.title}
+              onChange={(e) => setEditFormData({ ...editFormData, title: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Nama Kontak PIC *</label>
+              <input
+                type="text"
+                required
+                value={editFormData.contactName}
+                onChange={(e) => setEditFormData({ ...editFormData, contactName: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Nama Perusahaan / Organisasi</label>
+              <input
+                type="text"
+                value={editFormData.company}
+                onChange={(e) => setEditFormData({ ...editFormData, company: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Email</label>
+              <input
+                type="email"
+                value={editFormData.email}
+                onChange={(e) => setEditFormData({ ...editFormData, email: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Nomor Telepon / WhatsApp</label>
+              <input
+                type="text"
+                value={editFormData.phone}
+                onChange={(e) => setEditFormData({ ...editFormData, phone: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Estimasi Nilai (IDR)</label>
+              <input
+                type="number"
+                value={editFormData.estimatedValue}
+                onChange={(e) => setEditFormData({ ...editFormData, estimatedValue: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Sumber Prospek</label>
+              <select
+                value={editFormData.source}
+                onChange={(e) => setEditFormData({ ...editFormData, source: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              >
+                <option value="WEBSITE">Website</option>
+                <option value="REFERRAL">Rujukan (Referral)</option>
+                <option value="SOSIAL_MEDIA">Media Sosial</option>
+                <option value="IKLAN">Iklan Online</option>
+                <option value="LANGSUNG">Penjualan Langsung</option>
+                <option value="LAINNYA">Lainnya</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Status Prospek</label>
+              <select
+                value={editFormData.status}
+                onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500 font-semibold"
+              >
+                <option value="BARU">Baru</option>
+                <option value="DIHUBUNGI">Dihubungi</option>
+                <option value="KUALIFIKASI">Kualifikasi</option>
+                <option value="DIKONVERSI">Dikonversi</option>
+                <option value="TIDAK_MEMENUHI_SYARAT">Tidak Memenuhi Syarat</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Catatan Kebutuhan</label>
+            <textarea
+              rows={3}
+              value={editFormData.notes}
+              onChange={(e) => setEditFormData({ ...editFormData, notes: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsEditModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={editSubmitting}
+              className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {editSubmitting ? 'Menyimpan...' : 'Perbarui Prospek'}
             </button>
           </div>
         </form>

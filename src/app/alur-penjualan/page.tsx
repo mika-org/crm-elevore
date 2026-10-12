@@ -13,6 +13,8 @@ import {
   XCircle,
   ChevronRight,
   TrendingUp,
+  Edit2,
+  Trash2,
 } from 'lucide-react';
 import { formatRupiah, formatTanggal } from '@/lib/formatters';
 
@@ -30,7 +32,7 @@ export default function PipelinePage() {
   const [customers, setCustomers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Modal State
+  // Modal State Tambah
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({
     title: '',
@@ -42,6 +44,19 @@ export default function PipelinePage() {
     notes: '',
   });
   const [submitting, setSubmitting] = useState(false);
+
+  // Modal State Edit
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editFormData, setEditFormData] = useState({
+    title: '',
+    value: '',
+    stage: 'PROSPEK',
+    probability: 20,
+    closeDate: '',
+    notes: '',
+  });
+  const [editSubmitting, setEditSubmitting] = useState(false);
 
   const fetchDeals = async () => {
     try {
@@ -77,6 +92,58 @@ export default function PipelinePage() {
       fetchDeals();
     } catch {
       alert('Gagal memindahkan peluang.');
+    }
+  };
+
+  const handleOpenEdit = (deal: any) => {
+    setEditingId(deal.id);
+    setEditFormData({
+      title: deal.title || '',
+      value: String(deal.value || 0),
+      stage: deal.stage || 'PROSPEK',
+      probability: deal.probability || 20,
+      closeDate: deal.closeDate ? deal.closeDate.slice(0, 10) : '',
+      notes: deal.notes || '',
+    });
+    setIsEditModalOpen(true);
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingId) return;
+    setEditSubmitting(true);
+    try {
+      const res = await fetch(`/api/deals/${editingId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editFormData),
+      });
+
+      if (res.ok) {
+        setIsEditModalOpen(false);
+        setEditingId(null);
+        fetchDeals();
+      } else {
+        alert('Gagal memperbarui data peluang.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat memperbarui peluang.');
+    } finally {
+      setEditSubmitting(false);
+    }
+  };
+
+  const handleDeleteDeal = async (dealId: string) => {
+    if (!confirm('Apakah Anda yakin ingin menghapus peluang ini?')) return;
+    try {
+      const res = await fetch(`/api/deals/${dealId}`, { method: 'DELETE' });
+      if (res.ok) {
+        fetchDeals();
+      } else {
+        alert('Gagal menghapus peluang.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat menghapus.');
     }
   };
 
@@ -186,23 +253,41 @@ export default function PipelinePage() {
                           </div>
                         </div>
 
-                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-900">
+                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-900 truncate">
                             {formatRupiah(deal.value)}
                           </span>
 
-                          {/* Quick Stage Mover */}
-                          <select
-                            value={deal.stage}
-                            onChange={(e) => handleStageChange(deal.id, e.target.value)}
-                            className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 text-[10px] text-slate-700 font-medium focus:outline-none"
-                          >
-                            {STAGES.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.label}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="flex items-center gap-1">
+                            {/* Quick Stage Mover */}
+                            <select
+                              value={deal.stage}
+                              onChange={(e) => handleStageChange(deal.id, e.target.value)}
+                              className="bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-0.5 text-[10px] text-slate-700 font-medium focus:outline-none cursor-pointer"
+                            >
+                              {STAGES.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.label}
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              onClick={() => handleOpenEdit(deal)}
+                              className="p-1 text-slate-400 hover:text-indigo-600 rounded transition-colors cursor-pointer"
+                              title="Edit Peluang"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              onClick={() => handleDeleteDeal(deal.id)}
+                              className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                              title="Hapus Peluang"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))
@@ -327,6 +412,104 @@ export default function PipelinePage() {
               className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
             >
               {submitting ? 'Menyimpan...' : 'Simpan Peluang'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Edit Peluang */}
+      <Modal
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+        title="Edit Peluang Penjualan"
+        subtitle="Perbarui nilai, probabilitas, atau tahap deal penjualan"
+      >
+        <form onSubmit={handleEditSubmit} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Judul Peluang / Proyek *</label>
+            <input
+              type="text"
+              required
+              value={editFormData.title}
+              onChange={(e) => setEditFormData({ ...editFormData, title: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Nilai Peluang (IDR) *</label>
+              <input
+                type="number"
+                required
+                value={editFormData.value}
+                onChange={(e) => setEditFormData({ ...editFormData, value: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Tahap Alur</label>
+              <select
+                value={editFormData.stage}
+                onChange={(e) => setEditFormData({ ...editFormData, stage: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500 font-semibold"
+              >
+                {STAGES.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Probabilitas Menang (%)</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                value={editFormData.probability}
+                onChange={(e) => setEditFormData({ ...editFormData, probability: Number(e.target.value) })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Estimasi Tanggal Closing</label>
+              <input
+                type="date"
+                value={editFormData.closeDate}
+                onChange={(e) => setEditFormData({ ...editFormData, closeDate: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Catatan Peluang</label>
+            <textarea
+              rows={3}
+              value={editFormData.notes}
+              onChange={(e) => setEditFormData({ ...editFormData, notes: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsEditModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={editSubmitting}
+              className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {editSubmitting ? 'Menyimpan...' : 'Perbarui Peluang'}
             </button>
           </div>
         </form>

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import Modal from '@/components/Modal';
-import { Package, Plus, Search, Filter, Trash2, Tag, Layers } from 'lucide-react';
+import { Package, Plus, Search, Filter, Trash2, Edit2, CheckCircle2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/formatters';
 
 export default function ProductsPage() {
@@ -12,7 +12,7 @@ export default function ProductsPage() {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
 
-  // Modal State
+  // Modal Tambah State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({
     code: '',
@@ -23,6 +23,18 @@ export default function ProductsPage() {
     unit: 'paket',
   });
   const [submitting, setSubmitting] = useState(false);
+
+  // Modal Edit State
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editFormData, setEditFormData] = useState({
+    code: '',
+    name: '',
+    description: '',
+    type: 'JASA',
+    price: '',
+    unit: 'paket',
+  });
 
   const fetchProducts = async () => {
     try {
@@ -63,6 +75,40 @@ export default function ProductsPage() {
           price: '',
           unit: 'paket',
         });
+        fetchProducts();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOpenEdit = (p: any) => {
+    setEditingId(p.id);
+    setEditFormData({
+      code: p.code,
+      name: p.name,
+      description: p.description || '',
+      type: p.type,
+      price: String(p.price),
+      unit: p.unit,
+    });
+    setIsEditModalOpen(true);
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingId) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/products/${editingId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editFormData),
+      });
+
+      if (res.ok) {
+        setIsEditModalOpen(false);
+        setEditingId(null);
         fetchProducts();
       }
     } finally {
@@ -113,17 +159,17 @@ export default function ProductsPage() {
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-700 font-medium focus:outline-none focus:border-indigo-500"
+              className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-700 font-medium focus:outline-none focus:border-[#7033F5]"
             >
               <option value="ALL">Semua Tipe</option>
-              <option value="PRODUK">Produk Fisik / Lisensi</option>
+              <option value="PRODUK">Produk Lisensi</option>
               <option value="JASA">Jasa Layanan</option>
             </select>
           </div>
         </div>
 
         {/* Tabel Produk & Jasa */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="bg-white rounded-2xl border border-purple-100/60 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -153,7 +199,7 @@ export default function ProductsPage() {
                   products.map((p) => (
                     <tr key={p.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-5 py-3.5">
-                        <span className="font-mono text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
+                        <span className="font-mono text-[10px] font-bold text-[#7033F5] bg-purple-50 px-2 py-0.5 rounded">
                           {p.code}
                         </span>
                         <p className="font-bold text-slate-900 mt-1">{p.name}</p>
@@ -179,13 +225,22 @@ export default function ProductsPage() {
                         {formatRupiah(p.price)}
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        <button
-                          onClick={() => handleDelete(p.id)}
-                          className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"
-                          title="Hapus Produk"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center justify-end gap-2 text-slate-400">
+                          <button
+                            onClick={() => handleOpenEdit(p)}
+                            className="p-1 hover:text-[#7033F5] transition-colors cursor-pointer"
+                            title="Edit Item"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(p.id)}
+                            className="p-1 hover:text-rose-600 transition-colors cursor-pointer"
+                            title="Hapus Produk"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -211,8 +266,8 @@ export default function ProductsPage() {
               required
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              placeholder="Contoh: Jasa Audit Keamanan & Penetration Testing"
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              placeholder="Contoh: Jasa Pembuatan Aplikasi Web"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
             />
           </div>
 
@@ -222,7 +277,7 @@ export default function ProductsPage() {
               <select
                 value={formData.type}
                 onChange={(e) => setFormData({ ...formData, type: e.target.value })}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
               >
                 <option value="JASA">Jasa Layanan</option>
                 <option value="PRODUK">Produk / Lisensi</option>
@@ -233,7 +288,7 @@ export default function ProductsPage() {
               <select
                 value={formData.unit}
                 onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
               >
                 <option value="paket">paket</option>
                 <option value="bulan">bulan</option>
@@ -256,7 +311,7 @@ export default function ProductsPage() {
                 value={formData.price}
                 onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                 placeholder="Contoh: 15000000"
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
               />
             </div>
             <div>
@@ -265,8 +320,8 @@ export default function ProductsPage() {
                 type="text"
                 value={formData.code}
                 onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                placeholder="Otomatis jika dikosongkan"
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+                placeholder="Otomatis jika kosong"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
               />
             </div>
           </div>
@@ -277,8 +332,8 @@ export default function ProductsPage() {
               rows={3}
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              placeholder="Rincian fitur, deliverable, atau spesifikasi jasa..."
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              placeholder="Rincian spesifikasi..."
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
             />
           </div>
 
@@ -296,6 +351,96 @@ export default function ProductsPage() {
               className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
             >
               {submitting ? 'Menyimpan...' : 'Simpan Item'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Edit Produk/Jasa */}
+      <Modal
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+        title="Ubah Rincian Produk / Jasa"
+        subtitle={`Edit data untuk kode: ${editFormData.code}`}
+      >
+        <form onSubmit={handleEditSubmit} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Nama Produk / Jasa *</label>
+            <input
+              type="text"
+              required
+              value={editFormData.name}
+              onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Tipe Item</label>
+              <select
+                value={editFormData.type}
+                onChange={(e) => setEditFormData({ ...editFormData, type: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
+              >
+                <option value="JASA">Jasa Layanan</option>
+                <option value="PRODUK">Produk / Lisensi</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Satuan</label>
+              <select
+                value={editFormData.unit}
+                onChange={(e) => setEditFormData({ ...editFormData, unit: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
+              >
+                <option value="paket">paket</option>
+                <option value="bulan">bulan</option>
+                <option value="tahun">tahun</option>
+                <option value="jam">jam</option>
+                <option value="hari">hari</option>
+                <option value="unit">unit</option>
+                <option value="pcs">pcs</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Harga Standar (IDR) *</label>
+            <input
+              type="number"
+              required
+              min="0"
+              value={editFormData.price}
+              onChange={(e) => setEditFormData({ ...editFormData, price: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Deskripsi</label>
+            <textarea
+              rows={3}
+              value={editFormData.description}
+              onChange={(e) => setEditFormData({ ...editFormData, description: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#7033F5]"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsEditModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {submitting ? 'Menyimpan...' : 'Perbarui Item'}
             </button>
           </div>
         </form>

@@ -31,6 +31,16 @@ function InvoicesContent() {
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(initialFilter); // 'all', 'outstanding', 'overdue'
 
+  // Modal Buat Faktur Manual
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [createCustomerId, setCreateCustomerId] = useState('');
+  const [createDueDays, setCreateDueDays] = useState(14);
+  const [createItems, setCreateItems] = useState<any[]>([
+    { name: '', quantity: 1, unitPrice: 0, total: 0 },
+  ]);
+  const [createNotes, setCreateNotes] = useState('');
+  const [createSubmitting, setCreateSubmitting] = useState(false);
+
   // Modal Catat Pembayaran
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
@@ -74,6 +84,80 @@ function InvoicesContent() {
   useEffect(() => {
     fetchMetadata();
   }, []);
+
+  const handleCreateInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createCustomerId) {
+      alert('Pilih pelanggan terlebih dahulu.');
+      return;
+    }
+    setCreateSubmitting(true);
+    try {
+      const dueDate = new Date(Date.now() + createDueDays * 24 * 60 * 60 * 1000);
+      const res = await fetch('/api/invoices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerId: createCustomerId,
+          dueDate,
+          notes: createNotes,
+          items: createItems.map((it) => ({
+            name: it.name,
+            quantity: Number(it.quantity) || 1,
+            unitPrice: Number(it.unitPrice) || 0,
+            discount: 0,
+            total: (Number(it.quantity) || 1) * (Number(it.unitPrice) || 0),
+          })),
+        }),
+      });
+
+      if (res.ok) {
+        setIsCreateModalOpen(false);
+        setCreateCustomerId('');
+        setCreateItems([{ name: '', quantity: 1, unitPrice: 0, total: 0 }]);
+        setCreateNotes('');
+        fetchInvoices();
+      } else {
+        const d = await res.json();
+        alert(d.error || 'Gagal membuat faktur.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat membuat faktur.');
+    } finally {
+      setCreateSubmitting(false);
+    }
+  };
+
+  const handleDeleteInvoice = async (id: string) => {
+    if (!confirm('Hapus faktur tagihan ini beserta data pembayaran terkait?')) return;
+    try {
+      const res = await fetch(`/api/invoices/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        fetchInvoices();
+      } else {
+        alert('Gagal menghapus faktur.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat menghapus faktur.');
+    }
+  };
+
+  const handleStatusChange = async (id: string, newStatus: string) => {
+    try {
+      const res = await fetch(`/api/invoices/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        fetchInvoices();
+      } else {
+        alert('Gagal mengubah status faktur.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat memperbarui status.');
+    }
+  };
 
   const handleOpenPayment = (inv: any) => {
     setSelectedInvoice(inv);
@@ -136,6 +220,15 @@ function InvoicesContent() {
     <AppShell
       title="Faktur & Piutang Usaha"
       subtitle="Manajemen faktur tagihan, penerimaan pembayaran, dan monitoring piutang jatuh tempo"
+      actions={
+        <button
+          onClick={() => setIsCreateModalOpen(true)}
+          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Buat Faktur Baru</span>
+        </button>
+      }
     >
       <div className="space-y-5">
         {/* Navigation Tabs (Semua, Piutang Belum Dibayar, Jatuh Tempo Terlewat) */}
@@ -242,7 +335,20 @@ function InvoicesContent() {
                       <td className="px-4 py-3.5 text-right font-bold text-rose-600">
                         {formatRupiah(inv.balanceAmount)}
                       </td>
-                      <td className="px-4 py-3.5 text-center">{statusBadge(inv.status)}</td>
+                      <td className="px-4 py-3.5 text-center">
+                        <select
+                          value={inv.status}
+                          onChange={(e) => handleStatusChange(inv.id, e.target.value)}
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 text-[10px] font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                        >
+                          <option value="DRAFT">Draf</option>
+                          <option value="TERKIRIM">Terkirim</option>
+                          <option value="SEBAGIAN">Sebagian</option>
+                          <option value="LUNAS">Lunas</option>
+                          <option value="JATUH_TEMPO">Jatuh Tempo</option>
+                          <option value="DIBATALKAN">Dibatalkan</option>
+                        </select>
+                      </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           {/* Unduh PDF */}
@@ -269,6 +375,15 @@ function InvoicesContent() {
                               ✓ Lunas
                             </span>
                           )}
+
+                          {/* Hapus Faktur */}
+                          <button
+                            onClick={() => handleDeleteInvoice(inv.id)}
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                            title="Hapus Faktur"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -369,6 +484,138 @@ function InvoicesContent() {
               className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
             >
               {paySubmitting ? 'Memproses...' : 'Simpan Pembayaran'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Buat Faktur Baru */}
+      <Modal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        title="Buat Faktur Tagihan Baru"
+        subtitle="Terbitkan tagihan pembayaran langsung ke pelanggan"
+      >
+        <form onSubmit={handleCreateInvoice} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Pelanggan Tagihan *</label>
+            <select
+              required
+              value={createCustomerId}
+              onChange={(e) => setCreateCustomerId(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500 font-semibold"
+            >
+              <option value="">-- Pilih Pelanggan --</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Jatuh Tempo (Hari)</label>
+              <input
+                type="number"
+                min="1"
+                value={createDueDays}
+                onChange={(e) => setCreateDueDays(Number(e.target.value))}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Estimasi Jatuh Tempo</label>
+              <div className="bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-600 font-medium">
+                {new Date(Date.now() + createDueDays * 24 * 60 * 60 * 1000).toLocaleDateString('id-ID', {
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Item Faktur */}
+          <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/50 space-y-2">
+            <label className="block font-semibold text-slate-700">Rincian Item Tagihan *</label>
+            {createItems.map((it, idx) => (
+              <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                <input
+                  type="text"
+                  required
+                  placeholder="Nama item / deskripsi tagihan"
+                  value={it.name}
+                  onChange={(e) => {
+                    const next = [...createItems];
+                    next[idx].name = e.target.value;
+                    setCreateItems(next);
+                  }}
+                  className="col-span-6 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  placeholder="Qty"
+                  value={it.quantity}
+                  onChange={(e) => {
+                    const next = [...createItems];
+                    next[idx].quantity = Number(e.target.value);
+                    setCreateItems(next);
+                  }}
+                  className="col-span-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  placeholder="Harga (IDR)"
+                  value={it.unitPrice}
+                  onChange={(e) => {
+                    const next = [...createItems];
+                    next[idx].unitPrice = Number(e.target.value);
+                    setCreateItems(next);
+                  }}
+                  className="col-span-4 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setCreateItems([...createItems, { name: '', quantity: 1, unitPrice: 0, total: 0 }])}
+              className="text-xs text-indigo-600 hover:text-indigo-700 font-semibold mt-1 inline-block cursor-pointer"
+            >
+              + Tambah Baris Item
+            </button>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Catatan Faktur</label>
+            <textarea
+              rows={2}
+              value={createNotes}
+              onChange={(e) => setCreateNotes(e.target.value)}
+              placeholder="Petunjuk transfer pembayaran, nomor rekening resmi, dll..."
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={createSubmitting}
+              className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {createSubmitting ? 'Menerbitkan...' : 'Terbitkan Faktur'}
             </button>
           </div>
         </form>

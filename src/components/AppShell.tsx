@@ -16,6 +16,7 @@ export default function AppShell({ title, subtitle, actions, children }: AppShel
   const router = useRouter();
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
     fetch('/api/auth/me')
@@ -45,8 +46,12 @@ export default function AppShell({ title, subtitle, actions, children }: AppShel
 
   return (
     <div className="min-h-screen flex bg-[#F4F0FD] text-slate-900 font-sans">
-      {/* Sidebar Navigasi Kiri */}
-      <Sidebar user={user} />
+      {/* Sidebar Navigasi Kiri dengan State Minimize yang Berfungsi */}
+      <Sidebar
+        user={user}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed(!collapsed)}
+      />
 
       {/* Konten Utama Kanan */}
       <div className="flex-1 flex flex-col min-w-0 min-h-screen overflow-x-hidden">

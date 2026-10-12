@@ -171,6 +171,37 @@ export default function QuotationsPage() {
     }
   };
 
+  const handleDeleteQuotation = async (id: string) => {
+    if (!confirm('Apakah Anda yakin ingin menghapus surat penawaran ini?')) return;
+    try {
+      const res = await fetch(`/api/quotations/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        fetchQuotations();
+      } else {
+        alert('Gagal menghapus penawaran.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat menghapus penawaran.');
+    }
+  };
+
+  const handleStatusChange = async (id: string, newStatus: string) => {
+    try {
+      const res = await fetch(`/api/quotations/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        fetchQuotations();
+      } else {
+        alert('Gagal mengubah status penawaran.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat mengubah status.');
+    }
+  };
+
   const statusBadge = (status: string) => {
     switch (status) {
       case 'DRAFT':
@@ -280,13 +311,24 @@ export default function QuotationsPage() {
                       <td className="px-4 py-3.5 font-bold text-slate-900">
                         {formatRupiah(q.totalAmount)}
                       </td>
-                      <td className="px-4 py-3.5">{statusBadge(q.status)}</td>
+                      <td className="px-4 py-3.5">
+                        <select
+                          value={q.status}
+                          onChange={(e) => handleStatusChange(q.id, e.target.value)}
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 text-[10px] font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                        >
+                          <option value="DRAFT">Draf</option>
+                          <option value="DIKIRIM">Terkirim</option>
+                          <option value="DISETUJUI">Disetujui</option>
+                          <option value="DITOLAK">Ditolak</option>
+                        </select>
+                      </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           {/* Unduh PDF */}
                           <button
                             onClick={() => handleDownloadPdf(q)}
-                            className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                            className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
                             title="Unduh PDF Penawaran"
                           >
                             <Download className="w-4 h-4" />
@@ -295,11 +337,20 @@ export default function QuotationsPage() {
                           {/* Tombol Terbitkan Faktur */}
                           <button
                             onClick={() => handleConvertToInvoice(q.id)}
-                            className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                            className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
                             title="Konversi ke Faktur"
                           >
                             <Receipt className="w-3 h-3" />
                             <span>Jadikan Faktur</span>
+                          </button>
+
+                          {/* Hapus Penawaran */}
+                          <button
+                            onClick={() => handleDeleteQuotation(q.id)}
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                            title="Hapus Penawaran"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
