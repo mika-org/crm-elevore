@@ -1,0 +1,336 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import AppShell from '@/components/AppShell';
+import Modal from '@/components/Modal';
+import {
+  GitBranch,
+  Plus,
+  DollarSign,
+  Calendar,
+  Building,
+  CheckCircle2,
+  XCircle,
+  ChevronRight,
+  TrendingUp,
+} from 'lucide-react';
+import { formatRupiah, formatTanggal } from '@/lib/formatters';
+
+const STAGES = [
+  { id: 'PROSPEK', label: 'Prospek', color: 'border-slate-300 bg-slate-50/50' },
+  { id: 'PENDEKATAN', label: 'Pendekatan', color: 'border-blue-300 bg-blue-50/30' },
+  { id: 'PROPOSAL', label: 'Proposal', color: 'border-indigo-300 bg-indigo-50/30' },
+  { id: 'NEGOSIASI', label: 'Negosiasi', color: 'border-amber-300 bg-amber-50/30' },
+  { id: 'MENANG', label: 'Menang', color: 'border-emerald-300 bg-emerald-50/30' },
+  { id: 'KALAH', label: 'Kalah', color: 'border-rose-300 bg-rose-50/30' },
+];
+
+export default function PipelinePage() {
+  const [pipelineData, setPipelineData] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [formData, setFormData] = useState({
+    title: '',
+    customerId: '',
+    value: '',
+    stage: 'PROSPEK',
+    probability: 20,
+    closeDate: '',
+    notes: '',
+  });
+  const [submitting, setSubmitting] = useState(false);
+
+  const fetchDeals = async () => {
+    try {
+      const res = await fetch('/api/deals');
+      const data = await res.json();
+      setPipelineData(data.pipelineData || []);
+      setLoading(false);
+    } catch {
+      setLoading(false);
+    }
+  };
+
+  const fetchCustomers = async () => {
+    try {
+      const res = await fetch('/api/customers');
+      const data = await res.json();
+      setCustomers(data.customers || []);
+    } catch {}
+  };
+
+  useEffect(() => {
+    fetchDeals();
+    fetchCustomers();
+  }, []);
+
+  const handleStageChange = async (dealId: string, newStage: string) => {
+    try {
+      await fetch(`/api/deals/${dealId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage: newStage }),
+      });
+      fetchDeals();
+    } catch {
+      alert('Gagal memindahkan peluang.');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/deals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      if (res.ok) {
+        setIsModalOpen(false);
+        setFormData({
+          title: '',
+          customerId: '',
+          value: '',
+          stage: 'PROSPEK',
+          probability: 20,
+          closeDate: '',
+          notes: '',
+        });
+        fetchDeals();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <AppShell
+      title="Alur Penjualan (Sales Pipeline)"
+      subtitle="Papan visual alur peluang penjualan dari prospek hingga menang/kalah"
+      actions={
+        <button
+          onClick={() => setIsModalOpen(true)}
+          className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Tambah Peluang</span>
+        </button>
+      }
+    >
+      {loading ? (
+        <div className="p-12 text-center text-slate-400 text-xs">Memuat alur penjualan...</div>
+      ) : (
+        <div className="flex gap-4 overflow-x-auto pb-6">
+          {STAGES.map((stg) => {
+            const stageGroup = pipelineData.find((p) => p.stage === stg.id) || {
+              deals: [],
+              totalValue: 0,
+              count: 0,
+            };
+
+            return (
+              <div
+                key={stg.id}
+                className="w-76 shrink-0 bg-slate-100/90 rounded-2xl border border-slate-200/80 p-3.5 flex flex-col max-h-[calc(100vh-160px)]"
+              >
+                {/* Stage Header */}
+                <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 mb-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs text-slate-900">{stg.label}</span>
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-600 border border-slate-200">
+                        {stageGroup.count}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-semibold text-indigo-600 mt-0.5">
+                      {formatRupiah(stageGroup.totalValue)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Deal Cards Container */}
+                <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+                  {stageGroup.deals.length === 0 ? (
+                    <div className="p-6 text-center border border-dashed border-slate-200 rounded-xl text-[11px] text-slate-400">
+                      Belum ada peluang
+                    </div>
+                  ) : (
+                    stageGroup.deals.map((deal: any) => (
+                      <div
+                        key={deal.id}
+                        className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="text-xs font-bold text-slate-900 leading-snug">{deal.title}</h4>
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-700 shrink-0">
+                              {deal.probability}%
+                            </span>
+                          </div>
+
+                          <div className="mt-2 space-y-1 text-[11px] text-slate-500">
+                            <div className="flex items-center gap-1.5 text-slate-700 font-medium">
+                              <Building className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span className="truncate">{deal.customer?.name}</span>
+                            </div>
+                            {deal.closeDate && (
+                              <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                                <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span>Target: {formatTanggal(deal.closeDate)}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-900">
+                            {formatRupiah(deal.value)}
+                          </span>
+
+                          {/* Quick Stage Mover */}
+                          <select
+                            value={deal.stage}
+                            onChange={(e) => handleStageChange(deal.id, e.target.value)}
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5 text-[10px] text-slate-700 font-medium focus:outline-none"
+                          >
+                            {STAGES.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal Tambah Peluang */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title="Tambah Peluang Penjualan Baru"
+        subtitle="Daftarkan deal potensial ke dalam alur penjualan"
+      >
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Judul Peluang / Proyek *</label>
+            <input
+              type="text"
+              required
+              value={formData.title}
+              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+              placeholder="Contoh: Implementasi CRM & Sistem Faktur Multi-User"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Pelanggan *</label>
+            <select
+              required
+              value={formData.customerId}
+              onChange={(e) => setFormData({ ...formData, customerId: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            >
+              <option value="">-- Pilih Pelanggan --</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Nilai Peluang (IDR) *</label>
+              <input
+                type="number"
+                required
+                value={formData.value}
+                onChange={(e) => setFormData({ ...formData, value: e.target.value })}
+                placeholder="Contoh: 75000000"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Tahap Awal</label>
+              <select
+                value={formData.stage}
+                onChange={(e) => setFormData({ ...formData, stage: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              >
+                {STAGES.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Probabilitas Menang (%)</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                value={formData.probability}
+                onChange={(e) => setFormData({ ...formData, probability: Number(e.target.value) })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Estimasi Tanggal Closing</label>
+              <input
+                type="date"
+                value={formData.closeDate}
+                onChange={(e) => setFormData({ ...formData, closeDate: e.target.value })}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Catatan Peluang</label>
+            <textarea
+              rows={3}
+              value={formData.notes}
+              onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+              placeholder="Rangkuman diskusi atau spesifikasi yang diinginkan klien..."
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {submitting ? 'Menyimpan...' : 'Simpan Peluang'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </AppShell>
+  );
+}

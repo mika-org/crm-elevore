@@ -1,0 +1,426 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  SALES
+  FINANCE
+  MANAGER
+}
+
+enum LeadStatus {
+  BARU
+  DIHUBUNGI
+  KUALIFIKASI
+  TIDAK_MEMENUHI_SYARAT
+  DIKONVERSI
+}
+
+enum LeadSource {
+  WEBSITE
+  REFERRAL
+  SOSIAL_MEDIA
+  IKLAN
+  LANGSUNG
+  LAINNYA
+}
+
+enum CustomerStatus {
+  AKTIF
+  NONAKTIF
+}
+
+enum PipelineStage {
+  PROSPEK
+  PENDEKATAN
+  PROPOSAL
+  NEGOSIASI
+  MENANG
+  KALAH
+}
+
+enum ActivityType {
+  PANGGILAN
+  PERTEMUAN
+  EMAIL
+  CATATAN
+  TUGAS
+}
+
+enum ProductType {
+  PRODUK
+  JASA
+}
+
+enum QuotationStatus {
+  DRAFT
+  DIKIRIM
+  DISETUJUI
+  DITOLAK
+  KEDALUWARSA
+  DIREVISI
+}
+
+enum InvoiceStatus {
+  DRAFT
+  TERKIRIM
+  SEBAGIAN
+  LUNAS
+  JATUH_TEMPO
+  DIBATALKAN
+}
+
+enum PaymentMethod {
+  TRANSFER_BANK
+  TUNAI
+  KARTU_KREDIT
+  GIRO
+  QRIS
+  LAINNYA
+}
+
+enum FileCategory {
+  LOGO
+  LAMPIRAN_PELANGGAN
+  BUKTI_PEMBAYARAN
+  PDF_PENAWARAN
+  PDF_INVOICE
+  DOKUMEN_PENDUKUNG
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(SALES)
+  avatar    String?
+  phone     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignedLeads     Lead[]           @relation("LeadAssignedTo")
+  assignedDeals     Deal[]           @relation("DealAssignedTo")
+  activities        Activity[]
+  createdQuotations Quotation[]      @relation("QuotationCreator")
+  createdInvoices   Invoice[]        @relation("InvoiceCreator")
+  createdPayments   Payment[]        @relation("PaymentCreator")
+  uploadedFiles     StoredFile[]     @relation("FileUploader")
+  auditLogs         AuditLog[]
+
+  @@map("users")
+}
+
+model Lead {
+  id             String      @id @default(cuid())
+  title          String
+  company        String?
+  contactName    String
+  email          String?
+  phone          String?
+  status         LeadStatus  @default(BARU)
+  source         LeadSource  @default(LANGSUNG)
+  estimatedValue Float?      @default(0)
+  notes          String?
+  assignedToId   String?
+  convertedCustomerId String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  assignedTo     User?       @relation("LeadAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  convertedCustomer Customer? @relation("CustomerConvertedLead", fields: [convertedCustomerId], references: [id], onDelete: SetNull)
+  activities     Activity[]
+
+  @@map("leads")
+}
+
+model Customer {
+  id          String         @id @default(cuid())
+  code        String         @unique
+  name        String
+  company     String?
+  email       String?
+  phone       String?
+  address     String?
+  city        String?
+  taxNumber   String?        // NPWP
+  status      CustomerStatus @default(AKTIF)
+  notes       String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  contacts    Contact[]
+  deals       Deal[]
+  quotations  Quotation[]
+  invoices    Invoice[]
+  activities  Activity[]
+  convertedLeads Lead[]      @relation("CustomerConvertedLead")
+  files       StoredFile[]   @relation("CustomerFiles")
+
+  @@map("customers")
+}
+
+model Contact {
+  id          String    @id @default(cuid())
+  customerId  String
+  name        String
+  position    String?
+  email       String?
+  phone       String?
+  isPrimary   Boolean   @default(false)
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("contacts")
+}
+
+model Deal {
+  id           String        @id @default(cuid())
+  title        String
+  customerId   String
+  value        Float         @default(0)
+  stage        PipelineStage @default(PROSPEK)
+  probability  Int           @default(20) // persentase kemungkinan menang
+  closeDate    DateTime?
+  notes        String?
+  assignedToId String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  assignedTo   User?         @relation("DealAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  quotations   Quotation[]
+  activities   Activity[]
+
+  @@map("deals")
+}
+
+model Activity {
+  id          String       @id @default(cuid())
+  type        ActivityType @default(CATATAN)
+  subject     String
+  description String?
+  dueDate     DateTime?
+  isCompleted Boolean      @default(false)
+  leadId      String?
+  customerId  String?
+  dealId      String?
+  userId      String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  lead        Lead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  customer    Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  deal        Deal?        @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("activities")
+}
+
+model Product {
+  id          String      @id @default(cuid())
+  code        String      @unique
+  name        String
+  description String?
+  type        ProductType @default(PRODUK)
+  price       Float       @default(0)
+  unit        String      @default("unit") // unit, jam, hari, bulan, paket, pcs
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  quotationItems QuotationItem[]
+  invoiceItems   InvoiceItem[]
+
+  @@map("products")
+}
+
+model Quotation {
+  id              String          @id @default(cuid())
+  quotationNumber String          @unique
+  customerId      String
+  dealId          String?
+  date            DateTime        @default(now())
+  validUntil      DateTime
+  status          QuotationStatus @default(DRAFT)
+  revisionNumber  Int             @default(1)
+  parentQuotationId String?
+  subtotal        Float           @default(0)
+  discountType    String?         @default("FIXED") // FIXED atau PERCENT
+  discountValue   Float           @default(0)
+  discountAmount  Float           @default(0)
+  taxRate         Float           @default(11) // PPN 11%
+  taxAmount       Float           @default(0)
+  totalAmount     Float           @default(0)
+  notes           String?
+  terms           String?
+  createdById     String
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  customer        Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  deal            Deal?           @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdBy       User            @relation("QuotationCreator", fields: [createdById], references: [id])
+  parentQuotation Quotation?      @relation("QuotationRevisions", fields: [parentQuotationId], references: [id], onDelete: SetNull)
+  revisions       Quotation[]     @relation("QuotationRevisions")
+  items           QuotationItem[]
+  invoices        Invoice[]
+
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id          String    @id @default(cuid())
+  quotationId String
+  productId   String?
+  name        String
+  description String?
+  quantity    Float     @default(1)
+  unitPrice   Float     @default(0)
+  discount    Float     @default(0)
+  total       Float     @default(0)
+
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  product     Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@map("quotation_items")
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  invoiceNumber  String        @unique
+  quotationId    String?
+  customerId     String
+  issueDate      DateTime      @default(now())
+  dueDate        DateTime
+  status         InvoiceStatus @default(DRAFT)
+  subtotal       Float         @default(0)
+  discountAmount Float         @default(0)
+  taxRate        Float         @default(11) // PPN 11%
+  taxAmount      Float         @default(0)
+  totalAmount    Float         @default(0)
+  paidAmount     Float         @default(0)
+  balanceAmount  Float         @default(0)
+  notes          String?
+  terms          String?
+  createdById    String
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  quotation      Quotation?    @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  customer       Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdBy      User          @relation("InvoiceCreator", fields: [createdById], references: [id])
+  items          InvoiceItem[]
+  payments       Payment[]
+
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  productId   String?
+  name        String
+  description String?
+  quantity    Float    @default(1)
+  unitPrice   Float    @default(0)
+  discount    Float    @default(0)
+  total       Float    @default(0)
+
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@map("invoice_items")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  paymentNumber   String        @unique
+  invoiceId       String
+  amount          Float
+  paymentDate     DateTime      @default(now())
+  paymentMethod   PaymentMethod @default(TRANSFER_BANK)
+  referenceNumber String?
+  notes           String?
+  proofFileId     String?
+  createdById     String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  invoice         Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  createdBy       User          @relation("PaymentCreator", fields: [createdById], references: [id])
+  proofFile       StoredFile?   @relation("PaymentProof", fields: [proofFileId], references: [id], onDelete: SetNull)
+
+  @@map("payments")
+}
+
+model StoredFile {
+  id           String       @id @default(cuid())
+  originalName String
+  internalName String       @unique
+  mimeType     String
+  size         Int
+  relativePath String
+  driver       String       @default("local")
+  category     FileCategory @default(DOKUMEN_PENDUKUNG)
+  customerId   String?
+  uploadedById String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  customer     Customer?    @relation("CustomerFiles", fields: [customerId], references: [id], onDelete: SetNull)
+  uploadedBy   User?        @relation("FileUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  paymentProofs Payment[]   @relation("PaymentProof")
+
+  @@map("stored_files")
+}
+
+model CompanySetting {
+  id                 String   @id @default("default")
+  name               String   @default("PT Elevore Digital Solusindo")
+  legalName          String?  @default("PT Elevore Digital Solusindo")
+  email              String?  @default("halo@elevore.id")
+  phone              String?  @default("+62 21 8901 2345")
+  website            String?  @default("https://elevore.id")
+  address            String?  @default("Jl. Jend. Sudirman Kav. 52-53, SCBD")
+  city               String?  @default("Jakarta Selatan")
+  postalCode         String?  @default("12190")
+  taxNumber          String?  @default("01.234.567.8-901.000") // NPWP
+  logoUrl            String?
+  bankName           String?  @default("Bank Central Asia (BCA)")
+  bankAccountName    String?  @default("PT Elevore Digital Solusindo")
+  bankAccountNumber  String?  @default("123-456-7890")
+  defaultTaxRate     Float    @default(11) // PPN 11%
+  currency           String   @default("IDR")
+  termsQuotation     String?  @default("1. Penawaran harga berlaku selama 14 hari kerja.\n2. Pembayaran DP 50% saat PO disetujui, pelunasan 50% setelah serah terima.\n3. Harga sudah termasuk PPN 11%.")
+  termsInvoice       String?  @default("1. Mohon transfer pembayaran ke rekening yang tertera di atas.\n2. Cantumkan nomor invoice pada berita transfer.\n3. Bukti transfer dapat diunggah ke sistem atau dikirim melalui email.")
+  updatedAt          DateTime @updatedAt
+
+  @@map("company_settings")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String   // CREATE, UPDATE, DELETE, LOGIN, APPROVE, EXPORT, DLL
+  entity    String   // Lead, Customer, Quotation, Invoice, Payment, dll
+  entityId  String?
+  details   String?  // JSON atau teks deskripsi
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
