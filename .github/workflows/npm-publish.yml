@@ -152,7 +152,7 @@ jobs:
             `${{ secrets.VPS_HOST }}`
 
             🌐 *Application Port:* `3015`
-            🌐 *Application Link:* `https://crm-elevore.elevore.web.id`
+            🌐 *Application Link:* `https://crm.elevore.web.id`
 
             🕒 *Finished:* `${{ env.FINISHED }}`
             ⏱ *Duration:* `${{ env.DURATION }}`
