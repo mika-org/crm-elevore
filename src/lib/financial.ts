@@ -60,3 +60,39 @@ export function calculateFinancialTotals(
     totalAmount,
   };
 }
+
+export const RECURRING_INTERVAL_MONTHS: Record<string, number> = {
+  MONTHLY: 1,
+  QUARTERLY: 3,
+  SEMI_ANNUAL: 6,
+  ANNUAL: 12,
+};
+
+export const RECURRING_INTERVAL_LABELS: Record<string, string> = {
+  NONE: 'Tidak Berulang',
+  MONTHLY: 'Bulanan (1 Bln)',
+  QUARTERLY: 'Triwulan (3 Bln)',
+  SEMI_ANNUAL: 'Semester (6 Bln)',
+  ANNUAL: 'Tahunan (12 Bln)',
+};
+
+export function calculateNextBillingDate(
+  fromDate: Date,
+  interval: string,
+  billingDay?: number | null
+): Date | null {
+  const months = RECURRING_INTERVAL_MONTHS[interval];
+  if (!months) return null;
+
+  const base = new Date(fromDate);
+  const targetYear = base.getFullYear();
+  const targetMonthIndex = base.getMonth() + months;
+
+  // Hitung hari terakhir di bulan target agar tidak overflow (mis. 31 Feb -> 28/29 Feb)
+  const lastDayOfTargetMonth = new Date(targetYear, targetMonthIndex + 1, 0).getDate();
+  const desiredDay =
+    billingDay && billingDay >= 1 && billingDay <= 31 ? billingDay : base.getDate();
+  const clampedDay = Math.min(desiredDay, lastDayOfTargetMonth);
+
+  return new Date(targetYear, targetMonthIndex, clampedDay, 9, 0, 0, 0);
+}

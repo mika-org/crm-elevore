@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { calculateFinancialTotals } from '@/lib/financial';
-import { InvoiceStatus } from '@prisma/client';
+import { calculateFinancialTotals, calculateNextBillingDate } from '@/lib/financial';
+import { InvoiceStatus, RecurringInterval } from '@prisma/client';
 
 export async function GET(request: Request) {
   try {
@@ -27,6 +27,8 @@ export async function GET(request: Request) {
       where.dueDate = { lt: now };
       where.balanceAmount = { gt: 0 };
       where.status = { notIn: [InvoiceStatus.LUNAS, InvoiceStatus.DIBATALKAN] };
+    } else if (filter === 'recurring') {
+      where.isRecurring = true;
     } else if (status && status !== 'ALL') {
       where.status = status;
     }
@@ -74,6 +76,10 @@ export async function POST(request: Request) {
       taxRate,
       notes,
       terms,
+      isRecurring,
+      recurringInterval,
+      billingDay,
+      nextBillingDate,
     } = body;
 
     if (!customerId || !items || !Array.isArray(items) || items.length === 0) {
@@ -83,26 +89,44 @@ export async function POST(request: Request) {
       );
     }
 
-    const company = await prisma.companySetting.findUnique({ where: { id: 'default' } });
+    const company = await prisma.companySetting.findFirst();
+
+    const effectiveTaxRate =
+      taxRate !== undefined && taxRate !== null && taxRate !== ''
+        ? Math.min(100, Math.max(0, Number(taxRate)))
+        : (company?.defaultTaxRate ?? 11);
 
     const calc = calculateFinancialTotals(
       items,
       'FIXED',
       discountAmount || 0,
-      taxRate !== undefined ? taxRate : 11
+      Number.isFinite(effectiveTaxRate) ? effectiveTaxRate : 11
     );
 
     const yearMonth = new Date().toISOString().slice(0, 7).replace('-', '');
     const count = await prisma.invoice.count();
     const invoiceNumber = body.invoiceNumber || `INV-${yearMonth}-${String(count + 1).padStart(4, '0')}`;
 
+    const parsedIssueDate = issueDate ? new Date(issueDate) : new Date();
+    const parsedDueDate = dueDate ? new Date(dueDate) : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    const recurringEnabled = Boolean(isRecurring) && recurringInterval && recurringInterval !== 'NONE';
+    const parsedBillingDay =
+      recurringEnabled && billingDay !== undefined && billingDay !== null && billingDay !== ''
+        ? Math.min(31, Math.max(1, Number(billingDay)))
+        : null;
+    const computedNextBilling = recurringEnabled
+      ? nextBillingDate
+        ? new Date(nextBillingDate)
+        : calculateNextBillingDate(parsedIssueDate, recurringInterval, parsedBillingDay)
+      : null;
+
     const invoice = await prisma.invoice.create({
       data: {
         invoiceNumber,
         customerId,
         quotationId: quotationId || null,
-        issueDate: issueDate ? new Date(issueDate) : new Date(),
-        dueDate: dueDate ? new Date(dueDate) : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+        issueDate: parsedIssueDate,
+        dueDate: parsedDueDate,
         status: status || InvoiceStatus.DRAFT,
         subtotal: calc.subtotal,
         discountAmount: calc.discountAmount,
@@ -113,6 +137,10 @@ export async function POST(request: Request) {
         balanceAmount: calc.totalAmount,
         notes: notes || null,
         terms: terms || company?.termsInvoice || '',
+        isRecurring: recurringEnabled,
+        recurringInterval: recurringEnabled ? (recurringInterval as RecurringInterval) : RecurringInterval.NONE,
+        billingDay: parsedBillingDay,
+        nextBillingDate: computedNextBilling,
         createdById: user.id,
         items: {
           create: calc.items.map((it) => ({

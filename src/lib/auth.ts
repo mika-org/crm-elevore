@@ -8,8 +8,9 @@ const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-elevore-crm-key';
 
 export interface AuthUser {
   id: string;
+  username: string;
   name: string;
-  email: string;
+  email?: string | null;
   role: Role;
 }
 
@@ -25,8 +26,9 @@ export function signToken(user: AuthUser): string {
   return jwt.sign(
     {
       id: user.id,
+      username: user.username,
       name: user.name,
-      email: user.email,
+      email: user.email ?? null,
       role: user.role,
     },
     JWT_SECRET,
@@ -54,13 +56,14 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     // Pastikan user masih aktif di database
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
-      select: { id: true, name: true, email: true, role: true, isActive: true },
+      select: { id: true, username: true, name: true, email: true, role: true, isActive: true },
     });
 
     if (!user || !user.isActive) return null;
 
     return {
       id: user.id,
+      username: user.username,
       name: user.name,
       email: user.email,
       role: user.role,

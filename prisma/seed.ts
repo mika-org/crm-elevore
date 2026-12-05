@@ -11,35 +11,38 @@ async function main() {
   const financePasswordHash = await bcrypt.hash('finance123', 10);
 
   // 1. Pengaturan Perusahaan Default
-  const company = await prisma.companySetting.upsert({
-    where: { id: 'default' },
-    update: {},
-    create: {
-      id: 'default',
-      name: 'PT Elevore Digital Solusindo',
-      legalName: 'PT Elevore Digital Solusindo',
-      email: 'kontak@elevore.id',
-      phone: '+62 21 5567 8901',
-      website: 'https://elevore.id',
-      address: 'Gedung Elevore Tower Lt. 12, Jl. Jend. Sudirman No. 45',
-      city: 'Jakarta Selatan',
-      postalCode: '12190',
-      taxNumber: '01.345.678.9-012.000',
-      bankName: 'Bank Central Asia (BCA)',
-      bankAccountName: 'PT Elevore Digital Solusindo',
-      bankAccountNumber: '882-991-0023',
-      defaultTaxRate: 11,
-      currency: 'IDR',
-      termsQuotation: '1. Surat penawaran ini berlaku selama 14 hari kalender sejak diterbitkan.\n2. Pembayaran tahap 1 (DP 50%) dilakukan setelah PO/SPK disepakati.\n3. Nilai penawaran sudah mencakup PPN 11% sesuai peraturan perundangan.\n4. Garansi pemeliharaan sistem selama 30 hari pasca serah terima.',
-      termsInvoice: '1. Pembayaran ditransfer ke rekening resmi BCA a/n PT Elevore Digital Solusindo.\n2. Mohon mencantumkan nomor faktur pada keterangan transfer.\n3. Konfirmasi pembayaran dapat dikirim melalui sistem atau email ke finance@elevore.id.',
-    },
-  });
+  let company = await prisma.companySetting.findFirst();
+  if (!company) {
+    company = await prisma.companySetting.create({
+      data: {
+        name: 'PT Elevore Digital Solusindo',
+        legalName: 'PT Elevore Digital Solusindo',
+        email: 'kontak@elevore.id',
+        phone: '+62 21 5567 8901',
+        website: 'https://elevore.id',
+        address: 'Gedung Elevore Tower Lt. 12, Jl. Jend. Sudirman No. 45',
+        city: 'Jakarta Selatan',
+        postalCode: '12190',
+        taxNumber: '01.345.678.9-012.000',
+        bankName: 'Bank Central Asia (BCA)',
+        bankAccountName: 'PT Elevore Digital Solusindo',
+        bankAccountNumber: '882-991-0023',
+        defaultTaxRate: 11,
+        currency: 'IDR',
+        termsQuotation: '1. Surat penawaran ini berlaku selama 14 hari kalender sejak diterbitkan.\n2. Pembayaran tahap 1 (DP 50%) dilakukan setelah PO/SPK disepakati.\n3. Nilai penawaran sudah mencakup PPN 11% sesuai peraturan perundangan.\n4. Garansi pemeliharaan sistem selama 30 hari pasca serah terima.',
+        termsInvoice: '1. Pembayaran ditransfer ke rekening resmi BCA a/n PT Elevore Digital Solusindo.\n2. Mohon mencantumkan nomor faktur pada keterangan transfer.\n3. Konfirmasi pembayaran dapat dikirim melalui sistem atau email ke finance@elevore.id.',
+      },
+    });
+  }
 
   // 2. Users
   const adminUser = await prisma.user.upsert({
-    where: { email: 'admin@elevore.id' },
-    update: {},
+    where: { username: 'admin' },
+    update: {
+      password: passwordHash,
+    },
     create: {
+      username: 'admin',
       name: 'Administrator Elevore',
       email: 'admin@elevore.id',
       password: passwordHash,
@@ -49,9 +52,12 @@ async function main() {
   });
 
   const salesUser = await prisma.user.upsert({
-    where: { email: 'sales@elevore.id' },
-    update: {},
+    where: { username: 'sales' },
+    update: {
+      password: salesPasswordHash,
+    },
     create: {
+      username: 'sales',
       name: 'Budi Santoso',
       email: 'sales@elevore.id',
       password: salesPasswordHash,
@@ -61,9 +67,12 @@ async function main() {
   });
 
   const financeUser = await prisma.user.upsert({
-    where: { email: 'finance@elevore.id' },
-    update: {},
+    where: { username: 'finance' },
+    update: {
+      password: financePasswordHash,
+    },
     create: {
+      username: 'finance',
       name: 'Siti Rahmawati',
       email: 'finance@elevore.id',
       password: financePasswordHash,
@@ -344,10 +353,10 @@ async function main() {
   });
 
   console.log('Seeding selesai dengan sukses!');
-  console.log('Akun Default:');
-  console.log('- Super Admin : admin@elevore.id / admin123');
-  console.log('- Sales       : sales@elevore.id / sales123');
-  console.log('- Finance     : finance@elevore.id / finance123');
+  console.log('Akun Default (username / password):');
+  console.log('- Super Admin : admin / admin123');
+  console.log('- Sales       : sales / sales123');
+  console.log('- Finance     : finance / finance123');
 }
 
 main()

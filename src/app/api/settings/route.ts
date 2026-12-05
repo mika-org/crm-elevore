@@ -7,13 +7,11 @@ export async function GET() {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: 'Tidak terautentikasi' }, { status: 401 });
 
-    let settings = await prisma.companySetting.findUnique({
-      where: { id: 'default' },
-    });
+    let settings = await prisma.companySetting.findFirst();
 
     if (!settings) {
       settings = await prisma.companySetting.create({
-        data: { id: 'default' },
+        data: {},
       });
     }
 
@@ -30,53 +28,47 @@ export async function PUT(request: Request) {
 
     const body = await request.json();
 
-    const updated = await prisma.companySetting.upsert({
-      where: { id: 'default' },
-      update: {
-        name: body.name,
-        legalName: body.legalName,
-        email: body.email,
-        phone: body.phone,
-        website: body.website,
-        address: body.address,
-        city: body.city,
-        postalCode: body.postalCode,
-        taxNumber: body.taxNumber,
-        bankName: body.bankName,
-        bankAccountName: body.bankAccountName,
-        bankAccountNumber: body.bankAccountNumber,
-        defaultTaxRate: Number(body.defaultTaxRate) || 11,
-        currency: body.currency || 'IDR',
-        termsQuotation: body.termsQuotation,
-        termsInvoice: body.termsInvoice,
-      },
-      create: {
-        id: 'default',
-        name: body.name || 'PT Elevore Digital Solusindo',
-        legalName: body.legalName,
-        email: body.email,
-        phone: body.phone,
-        website: body.website,
-        address: body.address,
-        city: body.city,
-        postalCode: body.postalCode,
-        taxNumber: body.taxNumber,
-        bankName: body.bankName,
-        bankAccountName: body.bankAccountName,
-        bankAccountNumber: body.bankAccountNumber,
-        defaultTaxRate: Number(body.defaultTaxRate) || 11,
-        currency: body.currency || 'IDR',
-        termsQuotation: body.termsQuotation,
-        termsInvoice: body.termsInvoice,
-      },
-    });
+    const existing = await prisma.companySetting.findFirst();
+    const parsedTaxRate =
+      body.defaultTaxRate !== undefined && body.defaultTaxRate !== null && body.defaultTaxRate !== ''
+        ? Math.min(100, Math.max(0, Number(body.defaultTaxRate)))
+        : 11;
+
+    const settingData = {
+      name: body.name || 'PT Elevore Digital Solusindo',
+      legalName: body.legalName,
+      email: body.email,
+      phone: body.phone,
+      website: body.website,
+      address: body.address,
+      city: body.city,
+      postalCode: body.postalCode,
+      taxNumber: body.taxNumber,
+      logoUrl: body.logoUrl !== undefined ? body.logoUrl : (existing?.logoUrl ?? null),
+      bankName: body.bankName,
+      bankAccountName: body.bankAccountName,
+      bankAccountNumber: body.bankAccountNumber,
+      defaultTaxRate: Number.isFinite(parsedTaxRate) ? parsedTaxRate : 11,
+      currency: body.currency || 'IDR',
+      termsQuotation: body.termsQuotation,
+      termsInvoice: body.termsInvoice,
+    };
+
+    const updated = existing
+      ? await prisma.companySetting.update({
+          where: { id: existing.id },
+          data: settingData,
+        })
+      : await prisma.companySetting.create({
+          data: settingData,
+        });
 
     await prisma.auditLog.create({
       data: {
         userId: user.id,
         action: 'UPDATE_COMPANY_SETTINGS',
         entity: 'CompanySetting',
-        entityId: 'default',
+        entityId: updated.id,
         details: `Memperbarui data dan pengaturan profil perusahaan.`,
       },
     });

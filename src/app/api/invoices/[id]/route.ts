@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { calculateFinancialTotals } from '@/lib/financial';
+import { calculateFinancialTotals, calculateNextBillingDate } from '@/lib/financial';
+import { RecurringInterval } from '@prisma/client';
 
 export async function GET(
   request: Request,
@@ -68,21 +69,61 @@ export async function PUT(
     }
 
     const items = body.items || [];
+    if (!Array.isArray(items) || items.length === 0) {
+      return NextResponse.json(
+        { error: 'Minimal satu item faktur wajib diisi.' },
+        { status: 400 }
+      );
+    }
+
+    const parsedTaxRate =
+      body.taxRate !== undefined && body.taxRate !== null && body.taxRate !== ''
+        ? Math.min(100, Math.max(0, Number(body.taxRate)))
+        : existing.taxRate;
+
     const calc = calculateFinancialTotals(
       items,
       'FIXED',
-      body.discountAmount !== undefined ? body.discountAmount : existing.discountAmount,
-      body.taxRate !== undefined ? body.taxRate : existing.taxRate
+      body.discountAmount !== undefined && body.discountAmount !== ''
+        ? Number(body.discountAmount)
+        : existing.discountAmount,
+      Number.isFinite(parsedTaxRate) ? parsedTaxRate : existing.taxRate
     );
 
     const paidAmount = existing.paidAmount;
     const balanceAmount = Math.max(0, calc.totalAmount - paidAmount);
+
+    const parsedIssueDate = body.issueDate ? new Date(body.issueDate) : existing.issueDate;
+    const recurringEnabled =
+      body.isRecurring !== undefined
+        ? Boolean(body.isRecurring) &&
+          (body.recurringInterval || existing.recurringInterval) !== 'NONE'
+        : existing.isRecurring;
+    const finalInterval: RecurringInterval = recurringEnabled
+      ? ((body.recurringInterval || existing.recurringInterval || 'MONTHLY') as RecurringInterval)
+      : RecurringInterval.NONE;
+    const finalBillingDay = recurringEnabled
+      ? body.billingDay !== undefined
+        ? body.billingDay !== null && body.billingDay !== ''
+          ? Math.min(31, Math.max(1, Number(body.billingDay)))
+          : null
+        : existing.billingDay
+      : null;
+    const finalNextBillingDate = recurringEnabled
+      ? body.nextBillingDate
+        ? new Date(body.nextBillingDate)
+        : existing.nextBillingDate && body.recurringInterval === existing.recurringInterval && body.billingDay === existing.billingDay
+          ? existing.nextBillingDate
+          : calculateNextBillingDate(parsedIssueDate, finalInterval, finalBillingDay)
+      : null;
 
     await prisma.invoiceItem.deleteMany({ where: { invoiceId: id } });
 
     const updated = await prisma.invoice.update({
       where: { id },
       data: {
+        customerId: body.customerId || existing.customerId,
+        issueDate: parsedIssueDate,
         dueDate: body.dueDate ? new Date(body.dueDate) : existing.dueDate,
         status: body.status || existing.status,
         subtotal: calc.subtotal,
@@ -93,6 +134,10 @@ export async function PUT(
         balanceAmount,
         notes: body.notes !== undefined ? body.notes : existing.notes,
         terms: body.terms !== undefined ? body.terms : existing.terms,
+        isRecurring: recurringEnabled,
+        recurringInterval: finalInterval,
+        billingDay: finalBillingDay,
+        nextBillingDate: finalNextBillingDate,
         items: {
           create: calc.items.map((it) => ({
             productId: it.productId || null,

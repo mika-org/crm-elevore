@@ -76,6 +76,24 @@ enum InvoiceStatus {
   DIBATALKAN
 }
 
+enum RecurringInterval {
+  NONE
+  MONTHLY
+  QUARTERLY
+  SEMI_ANNUAL
+  ANNUAL
+}
+
+enum CashflowType {
+  PEMASUKAN
+  PENGELUARAN
+}
+
+enum CashflowStatus {
+  BELUM_BAYAR
+  SUDAH_BAYAR
+}
+
 enum PaymentMethod {
   TRANSFER_BANK
   TUNAI
@@ -95,9 +113,10 @@ enum FileCategory {
 }
 
 model User {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid()) @db.Uuid
+  username  String   @unique
   name      String
-  email     String   @unique
+  email     String?  @unique
   password  String
   role      Role     @default(SALES)
   avatar    String?
@@ -112,6 +131,7 @@ model User {
   createdQuotations Quotation[]      @relation("QuotationCreator")
   createdInvoices   Invoice[]        @relation("InvoiceCreator")
   createdPayments   Payment[]        @relation("PaymentCreator")
+  createdCashflows  Cashflow[]       @relation("CashflowCreator")
   uploadedFiles     StoredFile[]     @relation("FileUploader")
   auditLogs         AuditLog[]
 
@@ -119,7 +139,7 @@ model User {
 }
 
 model Lead {
-  id             String      @id @default(cuid())
+  id             String      @id @default(uuid()) @db.Uuid
   title          String
   company        String?
   contactName    String
@@ -129,8 +149,8 @@ model Lead {
   source         LeadSource  @default(LANGSUNG)
   estimatedValue Float?      @default(0)
   notes          String?
-  assignedToId   String?
-  convertedCustomerId String?
+  assignedToId   String?     @db.Uuid
+  convertedCustomerId String? @db.Uuid
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
 
@@ -142,7 +162,7 @@ model Lead {
 }
 
 model Customer {
-  id          String         @id @default(cuid())
+  id          String         @id @default(uuid()) @db.Uuid
   code        String         @unique
   name        String
   company     String?
@@ -168,8 +188,8 @@ model Customer {
 }
 
 model Contact {
-  id          String    @id @default(cuid())
-  customerId  String
+  id          String    @id @default(uuid()) @db.Uuid
+  customerId  String    @db.Uuid
   name        String
   position    String?
   email       String?
@@ -185,15 +205,15 @@ model Contact {
 }
 
 model Deal {
-  id           String        @id @default(cuid())
+  id           String        @id @default(uuid()) @db.Uuid
   title        String
-  customerId   String
+  customerId   String        @db.Uuid
   value        Float         @default(0)
   stage        PipelineStage @default(PROSPEK)
   probability  Int           @default(20) // persentase kemungkinan menang
   closeDate    DateTime?
   notes        String?
-  assignedToId String?
+  assignedToId String?       @db.Uuid
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
@@ -206,16 +226,16 @@ model Deal {
 }
 
 model Activity {
-  id          String       @id @default(cuid())
+  id          String       @id @default(uuid()) @db.Uuid
   type        ActivityType @default(CATATAN)
   subject     String
   description String?
   dueDate     DateTime?
   isCompleted Boolean      @default(false)
-  leadId      String?
-  customerId  String?
-  dealId      String?
-  userId      String
+  leadId      String?      @db.Uuid
+  customerId  String?      @db.Uuid
+  dealId      String?      @db.Uuid
+  userId      String       @db.Uuid
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
@@ -228,7 +248,7 @@ model Activity {
 }
 
 model Product {
-  id          String      @id @default(cuid())
+  id          String      @id @default(uuid()) @db.Uuid
   code        String      @unique
   name        String
   description String?
@@ -246,15 +266,15 @@ model Product {
 }
 
 model Quotation {
-  id              String          @id @default(cuid())
+  id              String          @id @default(uuid()) @db.Uuid
   quotationNumber String          @unique
-  customerId      String
-  dealId          String?
+  customerId      String          @db.Uuid
+  dealId          String?         @db.Uuid
   date            DateTime        @default(now())
   validUntil      DateTime
   status          QuotationStatus @default(DRAFT)
   revisionNumber  Int             @default(1)
-  parentQuotationId String?
+  parentQuotationId String?       @db.Uuid
   subtotal        Float           @default(0)
   discountType    String?         @default("FIXED") // FIXED atau PERCENT
   discountValue   Float           @default(0)
@@ -264,7 +284,7 @@ model Quotation {
   totalAmount     Float           @default(0)
   notes           String?
   terms           String?
-  createdById     String
+  createdById     String          @db.Uuid
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
@@ -280,9 +300,9 @@ model Quotation {
 }
 
 model QuotationItem {
-  id          String    @id @default(cuid())
-  quotationId String
-  productId   String?
+  id          String    @id @default(uuid()) @db.Uuid
+  quotationId String    @db.Uuid
+  productId   String?   @db.Uuid
   name        String
   description String?
   quantity    Float     @default(1)
@@ -297,10 +317,10 @@ model QuotationItem {
 }
 
 model Invoice {
-  id             String        @id @default(cuid())
+  id             String        @id @default(uuid()) @db.Uuid
   invoiceNumber  String        @unique
-  quotationId    String?
-  customerId     String
+  quotationId    String?       @db.Uuid
+  customerId     String        @db.Uuid
   issueDate      DateTime      @default(now())
   dueDate        DateTime
   status         InvoiceStatus @default(DRAFT)
@@ -313,7 +333,12 @@ model Invoice {
   balanceAmount  Float         @default(0)
   notes          String?
   terms          String?
-  createdById    String
+  isRecurring       Boolean           @default(false)
+  recurringInterval RecurringInterval @default(NONE)
+  billingDay        Int?              // Tanggal tagih tetap (1-31)
+  nextBillingDate   DateTime?         // Tanggal penerbitan faktur siklus berikutnya
+  parentInvoiceId   String?           @db.Uuid
+  createdById    String        @db.Uuid
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -327,9 +352,9 @@ model Invoice {
 }
 
 model InvoiceItem {
-  id          String   @id @default(cuid())
-  invoiceId   String
-  productId   String?
+  id          String   @id @default(uuid()) @db.Uuid
+  invoiceId   String   @db.Uuid
+  productId   String?  @db.Uuid
   name        String
   description String?
   quantity    Float    @default(1)
@@ -344,16 +369,16 @@ model InvoiceItem {
 }
 
 model Payment {
-  id              String        @id @default(cuid())
+  id              String        @id @default(uuid()) @db.Uuid
   paymentNumber   String        @unique
-  invoiceId       String
+  invoiceId       String        @db.Uuid
   amount          Float
   paymentDate     DateTime      @default(now())
   paymentMethod   PaymentMethod @default(TRANSFER_BANK)
   referenceNumber String?
   notes           String?
-  proofFileId     String?
-  createdById     String
+  proofFileId     String?       @db.Uuid
+  createdById     String        @db.Uuid
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -364,8 +389,35 @@ model Payment {
   @@map("payments")
 }
 
+model Cashflow {
+  id                String            @id @default(uuid()) @db.Uuid
+  code              String            @unique
+  type              CashflowType
+  category          String            @default("Operasional")
+  title             String
+  amount            Float
+  transactionDate   DateTime          @default(now())
+  paidAt            DateTime?
+  status            CashflowStatus    @default(BELUM_BAYAR)
+  paymentMethod     PaymentMethod     @default(TRANSFER_BANK)
+  referenceNumber   String?
+  notes             String?
+  isRecurring       Boolean           @default(false)
+  recurringInterval RecurringInterval @default(NONE)
+  billingDay        Int?
+  nextBillingDate   DateTime?
+  parentCashflowId  String?           @db.Uuid
+  createdById       String            @db.Uuid
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  createdBy         User              @relation("CashflowCreator", fields: [createdById], references: [id])
+
+  @@map("cashflows")
+}
+
 model StoredFile {
-  id           String       @id @default(cuid())
+  id           String       @id @default(uuid()) @db.Uuid
   originalName String
   internalName String       @unique
   mimeType     String
@@ -373,8 +425,8 @@ model StoredFile {
   relativePath String
   driver       String       @default("local")
   category     FileCategory @default(DOKUMEN_PENDUKUNG)
-  customerId   String?
-  uploadedById String?
+  customerId   String?      @db.Uuid
+  uploadedById String?      @db.Uuid
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -386,7 +438,7 @@ model StoredFile {
 }
 
 model CompanySetting {
-  id                 String   @id @default("default")
+  id                 String   @id @default(uuid()) @db.Uuid
   name               String   @default("PT Elevore Digital Solusindo")
   legalName          String?  @default("PT Elevore Digital Solusindo")
   email              String?  @default("halo@elevore.id")
@@ -410,8 +462,8 @@ model CompanySetting {
 }
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String?
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @db.Uuid
   action    String   // CREATE, UPDATE, DELETE, LOGIN, APPROVE, EXPORT, DLL
   entity    String   // Lead, Customer, Quotation, Invoice, Payment, dll
   entityId  String?

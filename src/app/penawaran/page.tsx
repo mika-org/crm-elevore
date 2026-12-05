@@ -67,6 +67,9 @@ export default function QuotationsPage() {
       setCustomers(cRes.customers || []);
       setProducts(pRes.products || []);
       setCompany(sRes.settings || {});
+      if (sRes.settings?.defaultTaxRate !== undefined && sRes.settings?.defaultTaxRate !== null) {
+        setTaxRate(Number(sRes.settings.defaultTaxRate));
+      }
     } catch {}
   };
 
@@ -533,14 +536,18 @@ export default function QuotationsPage() {
               </div>
               <div className="flex items-center justify-between text-xs text-slate-600">
                 <span>PPN (%):</span>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={taxRate}
-                  onChange={(e) => setTaxRate(Number(e.target.value))}
-                  className="w-16 bg-white border border-slate-200 rounded px-2 py-0.5 text-right text-xs"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={taxRate}
+                    onChange={(e) => setTaxRate(Number(e.target.value))}
+                    className="w-16 bg-white border border-slate-200 rounded px-2 py-0.5 text-right text-xs font-semibold text-slate-900"
+                  />
+                  <span className="text-slate-500 min-w-[88px] text-right">{formatRupiah(Math.round(calcTax))}</span>
+                </div>
               </div>
               <div className="border-t border-slate-200 pt-2 flex justify-between text-sm font-bold text-slate-900">
                 <span>Total Akhir:</span>

@@ -11,6 +11,7 @@ import {
   GitBranch,
   FileText,
   CreditCard,
+  Wallet,
   Package,
   BarChart3,
   History,
@@ -23,8 +24,9 @@ interface SidebarProps {
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   user?: {
+    username?: string;
     name: string;
-    email: string;
+    email?: string | null;
     role: string;
   } | null;
 }
@@ -41,6 +43,7 @@ export default function Sidebar({ collapsed = false, onToggleCollapse }: Sidebar
     { label: 'Alur Penjualan', href: '/alur-penjualan', icon: GitBranch },
     { label: 'Surat Penawaran', href: '/penawaran', icon: FileText },
     { label: 'Pembayaran', href: '/pembayaran', icon: CreditCard },
+    { label: 'Kas & Keuangan', href: '/keuangan', icon: Wallet },
     { label: 'Produk & Jasa', href: '/produk', icon: Package },
     { label: 'Laporan', href: '/laporan', icon: BarChart3 },
     { label: 'Riwayat Aktivitas', href: '/aktivitas', icon: History },

@@ -69,19 +69,21 @@ export async function POST(request: Request) {
       );
     }
 
-    // Ambil default terms dari company settings jika tidak disediakan
-    let finalTerms = terms;
-    if (!finalTerms) {
-      const company = await prisma.companySetting.findUnique({ where: { id: 'default' } });
-      finalTerms = company?.termsQuotation || '';
-    }
+    // Ambil pengaturan perusahaan untuk default terms & default PPN
+    const company = await prisma.companySetting.findFirst();
+    const finalTerms = terms || company?.termsQuotation || '';
+
+    const effectiveTaxRate =
+      taxRate !== undefined && taxRate !== null && taxRate !== ''
+        ? Math.min(100, Math.max(0, Number(taxRate)))
+        : (company?.defaultTaxRate ?? 11);
 
     // Perhitungan finansial di sisi server
     const calc = calculateFinancialTotals(
       items,
       discountType || 'FIXED',
       discountValue || 0,
-      taxRate !== undefined ? taxRate : 11
+      Number.isFinite(effectiveTaxRate) ? effectiveTaxRate : 11
     );
 
     // Format nomor penawaran: SP-YYYYMM-XXXX

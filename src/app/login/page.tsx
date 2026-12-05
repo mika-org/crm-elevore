@@ -2,34 +2,43 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Mail, Lock, Eye, EyeOff, ShieldCheck, CheckCircle2, TrendingUp, Receipt, FileText } from 'lucide-react';
+import { User, Lock, Eye, EyeOff, ShieldCheck, CheckCircle2, TrendingUp, Receipt, FileText } from 'lucide-react';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleLogin = async (e?: React.FormEvent, customEmail?: string, customPassword?: string) => {
+  const handleLogin = async (e?: React.FormEvent, customUsername?: string, customPassword?: string) => {
     if (e) e.preventDefault();
     setError('');
     setLoading(true);
 
-    const submitEmail = customEmail || email;
+    const submitUsername = customUsername || username;
     const submitPassword = customPassword || password;
 
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: submitEmail, password: submitPassword }),
+        body: JSON.stringify({ username: submitUsername, password: submitPassword }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: { error?: string; success?: boolean } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error(`Respons server tidak valid (HTTP ${res.status}). Silakan muat ulang halaman dan coba lagi.`);
+        }
+      }
+
       if (!res.ok) {
-        throw new Error(data.error || 'Email atau kata sandi tidak sesuai.');
+        throw new Error(data.error || `Gagal masuk (HTTP ${res.status}).`);
       }
 
       router.push('/dashboard');
@@ -40,10 +49,10 @@ export default function LoginPage() {
     }
   };
 
-  const handleQuickLogin = (roleEmail: string, rolePass: string) => {
-    setEmail(roleEmail);
+  const handleQuickLogin = (roleUsername: string, rolePass: string) => {
+    setUsername(roleUsername);
     setPassword(rolePass);
-    handleLogin(undefined, roleEmail, rolePass);
+    handleLogin(undefined, roleUsername, rolePass);
   };
 
   return (
@@ -135,18 +144,19 @@ export default function LoginPage() {
             <form onSubmit={(e) => handleLogin(e)} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Alamat Email Kantor
+                  Username
                 </label>
                 <div className="relative">
                   <input
-                    type="email"
+                    type="text"
                     required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nama@elevore.id"
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="Masukkan username Anda"
                     className="w-full bg-slate-50 hover:bg-slate-50/80 border border-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#7033F5] focus:bg-white transition-all pr-10"
                   />
-                  <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <User className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
               </div>
 
@@ -199,27 +209,27 @@ export default function LoginPage() {
             <div className="grid grid-cols-3 gap-2.5">
               <button
                 type="button"
-                onClick={() => handleQuickLogin('admin@elevore.id', 'admin123')}
+                onClick={() => handleQuickLogin('admin', 'admin123')}
                 className="p-2.5 rounded-xl border border-slate-200 hover:border-[#7033F5] bg-white hover:bg-purple-50/50 text-center transition-all cursor-pointer group"
               >
                 <p className="text-[11px] font-bold text-slate-900 group-hover:text-[#7033F5]">Super Admin</p>
-                <p className="text-[10px] text-slate-400 mt-0.5">Semua Hak Akses</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">@admin</p>
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickLogin('sales@elevore.id', 'sales123')}
+                onClick={() => handleQuickLogin('sales', 'sales123')}
                 className="p-2.5 rounded-xl border border-slate-200 hover:border-emerald-500 bg-white hover:bg-emerald-50/50 text-center transition-all cursor-pointer group"
               >
                 <p className="text-[11px] font-bold text-slate-900 group-hover:text-emerald-600">Tim Sales</p>
-                <p className="text-[10px] text-slate-400 mt-0.5">Prospek & Deal</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">@sales</p>
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickLogin('finance@elevore.id', 'finance123')}
+                onClick={() => handleQuickLogin('finance', 'finance123')}
                 className="p-2.5 rounded-xl border border-slate-200 hover:border-amber-500 bg-white hover:bg-amber-50/50 text-center transition-all cursor-pointer group"
               >
                 <p className="text-[11px] font-bold text-slate-900 group-hover:text-amber-600">Keuangan</p>
-                <p className="text-[10px] text-slate-400 mt-0.5">Faktur & Kas</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">@finance</p>
               </button>
             </div>
 

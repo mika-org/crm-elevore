@@ -16,8 +16,12 @@ import {
   Clock,
   Trash2,
   Upload,
+  Pencil,
+  Repeat,
+  RefreshCw,
 } from 'lucide-react';
 import { formatRupiah, formatTanggal } from '@/lib/formatters';
+import { RECURRING_INTERVAL_LABELS } from '@/lib/financial';
 import { generateInvoicePdf } from '@/lib/pdf-generator';
 
 function InvoicesContent() {
@@ -35,11 +39,33 @@ function InvoicesContent() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [createCustomerId, setCreateCustomerId] = useState('');
   const [createDueDays, setCreateDueDays] = useState(14);
+  const [createTaxRate, setCreateTaxRate] = useState<number>(11);
   const [createItems, setCreateItems] = useState<any[]>([
     { name: '', quantity: 1, unitPrice: 0, total: 0 },
   ]);
   const [createNotes, setCreateNotes] = useState('');
+  const [createIsRecurring, setCreateIsRecurring] = useState(false);
+  const [createRecurringInterval, setCreateRecurringInterval] = useState('MONTHLY');
+  const [createBillingDay, setCreateBillingDay] = useState('');
   const [createSubmitting, setCreateSubmitting] = useState(false);
+
+  // Modal Edit Faktur
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingInvoice, setEditingInvoice] = useState<any>(null);
+  const [editCustomerId, setEditCustomerId] = useState('');
+  const [editIssueDate, setEditIssueDate] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editStatus, setEditStatus] = useState('DRAFT');
+  const [editDiscountAmount, setEditDiscountAmount] = useState(0);
+  const [editTaxRate, setEditTaxRate] = useState(11);
+  const [editItems, setEditItems] = useState<any[]>([]);
+  const [editNotes, setEditNotes] = useState('');
+  const [editIsRecurring, setEditIsRecurring] = useState(false);
+  const [editRecurringInterval, setEditRecurringInterval] = useState('MONTHLY');
+  const [editBillingDay, setEditBillingDay] = useState('');
+  const [editNextBillingDate, setEditNextBillingDate] = useState('');
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [generatingRecurring, setGeneratingRecurring] = useState(false);
 
   // Modal Catat Pembayaran
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -55,6 +81,7 @@ function InvoicesContent() {
       const url = new URL('/api/invoices', window.location.origin);
       if (activeTab === 'outstanding') url.searchParams.set('filter', 'outstanding');
       else if (activeTab === 'overdue') url.searchParams.set('filter', 'overdue');
+      else if (activeTab === 'recurring') url.searchParams.set('filter', 'recurring');
       if (search) url.searchParams.set('q', search);
 
       const res = await fetch(url.toString());
@@ -74,6 +101,9 @@ function InvoicesContent() {
       ]);
       setCustomers(cRes.customers || []);
       setCompany(sRes.settings || {});
+      if (sRes.settings?.defaultTaxRate !== undefined && sRes.settings?.defaultTaxRate !== null) {
+        setCreateTaxRate(Number(sRes.settings.defaultTaxRate));
+      }
     } catch {}
   };
 
@@ -100,7 +130,11 @@ function InvoicesContent() {
         body: JSON.stringify({
           customerId: createCustomerId,
           dueDate,
+          taxRate: Number(createTaxRate) || 0,
           notes: createNotes,
+          isRecurring: createIsRecurring,
+          recurringInterval: createIsRecurring ? createRecurringInterval : 'NONE',
+          billingDay: createIsRecurring && createBillingDay ? Number(createBillingDay) : null,
           items: createItems.map((it) => ({
             name: it.name,
             quantity: Number(it.quantity) || 1,
@@ -114,8 +148,16 @@ function InvoicesContent() {
       if (res.ok) {
         setIsCreateModalOpen(false);
         setCreateCustomerId('');
+        setCreateTaxRate(
+          company?.defaultTaxRate !== undefined && company?.defaultTaxRate !== null
+            ? Number(company.defaultTaxRate)
+            : 11
+        );
         setCreateItems([{ name: '', quantity: 1, unitPrice: 0, total: 0 }]);
         setCreateNotes('');
+        setCreateIsRecurring(false);
+        setCreateRecurringInterval('MONTHLY');
+        setCreateBillingDay('');
         fetchInvoices();
       } else {
         const d = await res.json();
@@ -125,6 +167,112 @@ function InvoicesContent() {
       alert('Terjadi kesalahan saat membuat faktur.');
     } finally {
       setCreateSubmitting(false);
+    }
+  };
+
+  const handleOpenEdit = (inv: any) => {
+    setEditingInvoice(inv);
+    setEditCustomerId(inv.customerId || inv.customer?.id || '');
+    setEditIssueDate(inv.issueDate ? new Date(inv.issueDate).toISOString().slice(0, 10) : '');
+    setEditDueDate(inv.dueDate ? new Date(inv.dueDate).toISOString().slice(0, 10) : '');
+    setEditStatus(inv.status || 'DRAFT');
+    setEditDiscountAmount(Number(inv.discountAmount) || 0);
+    setEditTaxRate(inv.taxRate !== undefined && inv.taxRate !== null ? Number(inv.taxRate) : 11);
+    setEditItems(
+      inv.items && inv.items.length > 0
+        ? inv.items.map((it: any) => ({
+            productId: it.productId || null,
+            name: it.name || '',
+            description: it.description || '',
+            quantity: Number(it.quantity) || 1,
+            unitPrice: Number(it.unitPrice) || 0,
+            discount: Number(it.discount) || 0,
+          }))
+        : [{ name: '', quantity: 1, unitPrice: 0, discount: 0 }]
+    );
+    setEditNotes(inv.notes || '');
+    setEditIsRecurring(Boolean(inv.isRecurring));
+    setEditRecurringInterval(inv.recurringInterval && inv.recurringInterval !== 'NONE' ? inv.recurringInterval : 'MONTHLY');
+    setEditBillingDay(inv.billingDay ? String(inv.billingDay) : '');
+    setEditNextBillingDate(inv.nextBillingDate ? new Date(inv.nextBillingDate).toISOString().slice(0, 10) : '');
+    setIsEditModalOpen(true);
+  };
+
+  const handleGenerateRecurring = async (invoiceId?: string) => {
+    const confirmMsg = invoiceId
+      ? 'Terbitkan faktur siklus berikutnya sekarang untuk tagihan berulang ini?'
+      : 'Terbitkan semua faktur berulang yang sudah memasuki tanggal tagih?';
+    if (!confirm(confirmMsg)) return;
+
+    setGeneratingRecurring(true);
+    try {
+      const res = await fetch('/api/invoices/generate-recurring', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(invoiceId ? { invoiceId } : {}),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (data.generatedCount > 0) {
+          alert(`Berhasil menerbitkan ${data.generatedCount} faktur berulang baru!`);
+          fetchInvoices();
+        } else {
+          alert(data.message || 'Belum ada tagihan berulang yang jatuh tempo saat ini.');
+        }
+      } else {
+        alert(data.error || 'Gagal menerbitkan faktur berulang.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat menerbitkan faktur berulang.');
+    } finally {
+      setGeneratingRecurring(false);
+    }
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingInvoice) return;
+    setEditSubmitting(true);
+    try {
+      const res = await fetch(`/api/invoices/${editingInvoice.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerId: editCustomerId,
+          issueDate: editIssueDate || undefined,
+          dueDate: editDueDate || undefined,
+          status: editStatus,
+          discountAmount: Number(editDiscountAmount) || 0,
+          taxRate: Number(editTaxRate) || 0,
+          notes: editNotes,
+          isRecurring: editIsRecurring,
+          recurringInterval: editIsRecurring ? editRecurringInterval : 'NONE',
+          billingDay: editIsRecurring && editBillingDay ? Number(editBillingDay) : null,
+          nextBillingDate: editIsRecurring && editNextBillingDate ? editNextBillingDate : undefined,
+          items: editItems.map((it) => ({
+            productId: it.productId || null,
+            name: it.name,
+            description: it.description || null,
+            quantity: Number(it.quantity) || 1,
+            unitPrice: Number(it.unitPrice) || 0,
+            discount: Number(it.discount) || 0,
+            total: Math.max(0, (Number(it.quantity) || 1) * (Number(it.unitPrice) || 0) - (Number(it.discount) || 0)),
+          })),
+        }),
+      });
+
+      if (res.ok) {
+        setIsEditModalOpen(false);
+        setEditingInvoice(null);
+        fetchInvoices();
+      } else {
+        const d = await res.json();
+        alert(d.error || 'Gagal memperbarui faktur.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat memperbarui faktur.');
+    } finally {
+      setEditSubmitting(false);
     }
   };
 
@@ -265,6 +413,29 @@ function InvoicesContent() {
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>Jatuh Tempo Terlewat</span>
           </button>
+          <button
+            onClick={() => setActiveTab('recurring')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'recurring'
+                ? 'bg-[#7033F5] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+            }`}
+          >
+            <Repeat className="w-3.5 h-3.5" />
+            <span>Tagihan Berulang</span>
+          </button>
+
+          {activeTab === 'recurring' && (
+            <button
+              type="button"
+              disabled={generatingRecurring}
+              onClick={() => handleGenerateRecurring()}
+              className="ml-auto px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${generatingRecurring ? 'animate-spin' : ''}`} />
+              <span>{generatingRecurring ? 'Memproses...' : 'Terbitkan Tagihan Jatuh Tempo'}</span>
+            </button>
+          )}
         </div>
 
         {/* Pencarian */}
@@ -314,9 +485,23 @@ function InvoicesContent() {
                   invoices.map((inv) => (
                     <tr key={inv.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-5 py-3.5">
-                        <span className="font-mono text-xs font-bold text-indigo-600">
+                        <span className="font-mono text-xs font-bold text-indigo-600 block">
                           {inv.invoiceNumber}
                         </span>
+                        {inv.isRecurring && (
+                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 text-[#7033F5] text-[10px] font-bold">
+                            <Repeat className="w-2.5 h-2.5" />
+                            <span>
+                              {RECURRING_INTERVAL_LABELS[inv.recurringInterval] || 'Berulang'}
+                              {inv.billingDay ? ` · Tgl ${inv.billingDay}` : ''}
+                            </span>
+                          </div>
+                        )}
+                        {inv.isRecurring && inv.nextBillingDate && (
+                          <p className="text-[10px] text-slate-400 mt-0.5">
+                            Berikutnya: {formatTanggal(inv.nextBillingDate)}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         <p className="font-bold text-slate-900">{inv.customer?.name}</p>
@@ -351,6 +536,27 @@ function InvoicesContent() {
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {/* Terbitkan Siklus Berikutnya (khusus Recurring) */}
+                          {inv.isRecurring && (
+                            <button
+                              onClick={() => handleGenerateRecurring(inv.id)}
+                              disabled={generatingRecurring}
+                              className="p-1.5 text-purple-600 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                              title="Terbitkan Faktur Siklus Berikutnya Sekarang"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
+                          {/* Edit Faktur */}
+                          <button
+                            onClick={() => handleOpenEdit(inv)}
+                            className="p-1.5 text-slate-600 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                            title="Edit Faktur"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+
                           {/* Unduh PDF */}
                           <button
                             onClick={() => handleDownloadPdf(inv)}
@@ -591,6 +797,87 @@ function InvoicesContent() {
             </button>
           </div>
 
+          {/* Ringkasan & Pengaturan PPN */}
+          {(() => {
+            const invSubtotal = createItems.reduce(
+              (sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0),
+              0
+            );
+            const invTax = Math.round((invSubtotal * (Number(createTaxRate) || 0)) / 100);
+            const invTotal = Math.round(invSubtotal + invTax);
+            return (
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+                <div className="flex justify-between text-xs text-slate-600">
+                  <span>Subtotal Item:</span>
+                  <span className="font-semibold">{formatRupiah(invSubtotal)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-slate-600">
+                  <span>PPN (%):</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      value={createTaxRate}
+                      onChange={(e) => setCreateTaxRate(Number(e.target.value))}
+                      className="w-16 bg-white border border-slate-200 rounded px-2 py-0.5 text-right text-xs font-semibold text-slate-900"
+                    />
+                    <span className="text-slate-500 min-w-[88px] text-right">{formatRupiah(invTax)}</span>
+                  </div>
+                </div>
+                <div className="border-t border-slate-200 pt-2 flex justify-between text-sm font-bold text-slate-900">
+                  <span>Total Tagihan:</span>
+                  <span className="text-indigo-600">{formatRupiah(invTotal)}</span>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Pengaturan Tagihan Berulang (Recurring) */}
+          <div className="border border-purple-200/80 rounded-xl p-3.5 bg-purple-50/40 space-y-3">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={createIsRecurring}
+                onChange={(e) => setCreateIsRecurring(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#7033F5]"
+              />
+              <Repeat className="w-3.5 h-3.5 text-[#7033F5]" />
+              <span className="font-bold text-slate-800">Aktifkan Tagihan Berulang (Recurring)</span>
+            </label>
+
+            {createIsRecurring && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Siklus Tagihan</label>
+                  <select
+                    value={createRecurringInterval}
+                    onChange={(e) => setCreateRecurringInterval(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#7033F5]"
+                  >
+                    <option value="MONTHLY">Setiap 1 Bulan (Bulanan)</option>
+                    <option value="QUARTERLY">Setiap 3 Bulan (Triwulan)</option>
+                    <option value="SEMI_ANNUAL">Setiap 6 Bulan (Semester)</option>
+                    <option value="ANNUAL">Setiap 12 Bulan (Tahunan)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tanggal Tagih Tetap (1–31)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="31"
+                    value={createBillingDay}
+                    onChange={(e) => setCreateBillingDay(e.target.value)}
+                    placeholder="Opsional (mis. 5 atau 25)"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#7033F5]"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Catatan Faktur</label>
             <textarea
@@ -616,6 +903,275 @@ function InvoicesContent() {
               className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
             >
               {createSubmitting ? 'Menerbitkan...' : 'Terbitkan Faktur'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Edit Faktur */}
+      <Modal
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+        title="Edit Faktur Tagihan"
+        subtitle={`Faktur: ${editingInvoice?.invoiceNumber || ''}`}
+      >
+        <form onSubmit={handleEditSubmit} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Pelanggan Tagihan *</label>
+              <select
+                required
+                value={editCustomerId}
+                onChange={(e) => setEditCustomerId(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500 font-semibold"
+              >
+                <option value="">-- Pilih Pelanggan --</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Status Faktur</label>
+              <select
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500 font-semibold"
+              >
+                <option value="DRAFT">Draf</option>
+                <option value="TERKIRIM">Terkirim</option>
+                <option value="SEBAGIAN">Sebagian</option>
+                <option value="LUNAS">Lunas</option>
+                <option value="JATUH_TEMPO">Jatuh Tempo</option>
+                <option value="DIBATALKAN">Dibatalkan</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Tanggal Terbit</label>
+              <input
+                type="date"
+                required
+                value={editIssueDate}
+                onChange={(e) => setEditIssueDate(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Tanggal Jatuh Tempo</label>
+              <input
+                type="date"
+                required
+                value={editDueDate}
+                onChange={(e) => setEditDueDate(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          {/* Rincian Item Faktur */}
+          <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/50 space-y-2">
+            <label className="block font-semibold text-slate-700">Rincian Item Tagihan *</label>
+            {editItems.map((it, idx) => (
+              <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                <input
+                  type="text"
+                  required
+                  placeholder="Nama item / deskripsi tagihan"
+                  value={it.name}
+                  onChange={(e) => {
+                    const next = [...editItems];
+                    next[idx].name = e.target.value;
+                    setEditItems(next);
+                  }}
+                  className="col-span-5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  placeholder="Qty"
+                  value={it.quantity}
+                  onChange={(e) => {
+                    const next = [...editItems];
+                    next[idx].quantity = Number(e.target.value);
+                    setEditItems(next);
+                  }}
+                  className="col-span-2 bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  placeholder="Harga (IDR)"
+                  value={it.unitPrice}
+                  onChange={(e) => {
+                    const next = [...editItems];
+                    next[idx].unitPrice = Number(e.target.value);
+                    setEditItems(next);
+                  }}
+                  className="col-span-4 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  disabled={editItems.length <= 1}
+                  onClick={() => setEditItems(editItems.filter((_, i) => i !== idx))}
+                  className="col-span-1 p-1.5 text-slate-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer flex justify-center"
+                  title="Hapus baris"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setEditItems([...editItems, { name: '', quantity: 1, unitPrice: 0, discount: 0 }])}
+              className="text-xs text-indigo-600 hover:text-indigo-700 font-semibold mt-1 inline-block cursor-pointer"
+            >
+              + Tambah Baris Item
+            </button>
+          </div>
+
+          {/* Ringkasan & Pengaturan Diskon / PPN */}
+          {(() => {
+            const sub = editItems.reduce(
+              (sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0),
+              0
+            );
+            const disc = Math.min(sub, Math.max(0, Number(editDiscountAmount) || 0));
+            const taxable = Math.max(0, sub - disc);
+            const tax = Math.round((taxable * (Number(editTaxRate) || 0)) / 100);
+            const total = Math.round(taxable + tax);
+            const paid = Number(editingInvoice?.paidAmount) || 0;
+            const balance = Math.max(0, total - paid);
+            return (
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+                <div className="flex justify-between text-xs text-slate-600">
+                  <span>Subtotal Item:</span>
+                  <span className="font-semibold">{formatRupiah(sub)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-slate-600">
+                  <span>Diskon (IDR):</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editDiscountAmount}
+                    onChange={(e) => setEditDiscountAmount(Number(e.target.value))}
+                    className="w-28 bg-white border border-slate-200 rounded px-2 py-0.5 text-right text-xs font-semibold text-slate-900"
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs text-slate-600">
+                  <span>PPN (%):</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      value={editTaxRate}
+                      onChange={(e) => setEditTaxRate(Number(e.target.value))}
+                      className="w-16 bg-white border border-slate-200 rounded px-2 py-0.5 text-right text-xs font-semibold text-slate-900"
+                    />
+                    <span className="text-slate-500 min-w-[88px] text-right">{formatRupiah(tax)}</span>
+                  </div>
+                </div>
+                <div className="border-t border-slate-200 pt-2 flex justify-between text-sm font-bold text-slate-900">
+                  <span>Total Tagihan:</span>
+                  <span className="text-indigo-600">{formatRupiah(total)}</span>
+                </div>
+                {paid > 0 && (
+                  <div className="flex justify-between text-[11px] text-slate-500">
+                    <span>Telah Dibayar: {formatRupiah(paid)}</span>
+                    <span className="font-bold text-rose-600">Sisa Piutang: {formatRupiah(balance)}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Pengaturan Tagihan Berulang (Recurring) */}
+          <div className="border border-purple-200/80 rounded-xl p-3.5 bg-purple-50/40 space-y-3">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={editIsRecurring}
+                onChange={(e) => setEditIsRecurring(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#7033F5]"
+              />
+              <Repeat className="w-3.5 h-3.5 text-[#7033F5]" />
+              <span className="font-bold text-slate-800">Aktifkan Tagihan Berulang (Recurring)</span>
+            </label>
+
+            {editIsRecurring && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Siklus Tagihan</label>
+                  <select
+                    value={editRecurringInterval}
+                    onChange={(e) => setEditRecurringInterval(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#7033F5]"
+                  >
+                    <option value="MONTHLY">Bulanan (1 Bln)</option>
+                    <option value="QUARTERLY">Triwulan (3 Bln)</option>
+                    <option value="SEMI_ANNUAL">Semester (6 Bln)</option>
+                    <option value="ANNUAL">Tahunan (12 Bln)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tanggal Tagih (1–31)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="31"
+                    value={editBillingDay}
+                    onChange={(e) => setEditBillingDay(e.target.value)}
+                    placeholder="Opsional"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#7033F5]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tagihan Berikutnya</label>
+                  <input
+                    type="date"
+                    value={editNextBillingDate}
+                    onChange={(e) => setEditNextBillingDate(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#7033F5]"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Catatan Faktur</label>
+            <textarea
+              rows={2}
+              value={editNotes}
+              onChange={(e) => setEditNotes(e.target.value)}
+              placeholder="Catatan atau instruksi pembayaran..."
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsEditModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={editSubmitting}
+              className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {editSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
             </button>
           </div>
         </form>

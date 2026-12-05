@@ -18,8 +18,9 @@ interface HeaderProps {
   title?: string;
   subtitle?: string;
   user?: {
+    username?: string;
     name: string;
-    email: string;
+    email?: string | null;
     role: string;
   } | null;
   children?: React.ReactNode;
@@ -108,7 +109,7 @@ export default function Header({ title, subtitle, user, children }: HeaderProps)
               {/* Info Pengguna */}
               <div className="px-4 py-2.5 border-b border-slate-100">
                 <p className="text-xs font-bold text-slate-900 truncate">{user?.name || 'Administrator'}</p>
-                <p className="text-[11px] text-slate-400 truncate">{user?.email || 'admin@elevore.id'}</p>
+                <p className="text-[11px] text-slate-400 truncate">@{user?.username || 'admin'}</p>
                 <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-purple-50 text-[#7033F5] text-[10px] font-bold mt-1.5">
                   <ShieldCheck className="w-3 h-3" />
                   <span>{user?.role || 'ADMIN'}</span>

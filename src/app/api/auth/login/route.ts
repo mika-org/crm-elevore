@@ -4,22 +4,22 @@ import { verifyPassword, signToken } from '@/lib/auth';
 
 export async function POST(request: Request) {
   try {
-    const { email, password } = await request.json();
+    const { username, password } = await request.json();
 
-    if (!email || !password) {
+    if (!username || !password) {
       return NextResponse.json(
-        { error: 'Email dan kata sandi wajib diisi.' },
+        { error: 'Username dan kata sandi wajib diisi.' },
         { status: 400 }
       );
     }
 
     const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase().trim() },
+      where: { username: username.toLowerCase().trim() },
     });
 
     if (!user || !user.isActive) {
       return NextResponse.json(
-        { error: 'Email atau kata sandi tidak valid.' },
+        { error: 'Username atau kata sandi tidak valid.' },
         { status: 401 }
       );
     }
@@ -27,13 +27,14 @@ export async function POST(request: Request) {
     const isValid = await verifyPassword(password, user.password);
     if (!isValid) {
       return NextResponse.json(
-        { error: 'Email atau kata sandi tidak valid.' },
+        { error: 'Username atau kata sandi tidak valid.' },
         { status: 401 }
       );
     }
 
     const token = signToken({
       id: user.id,
+      username: user.username,
       name: user.name,
       email: user.email,
       role: user.role,
@@ -46,7 +47,7 @@ export async function POST(request: Request) {
         action: 'LOGIN',
         entity: 'User',
         entityId: user.id,
-        details: `Pengguna ${user.name} (${user.role}) berhasil masuk ke sistem.`,
+        details: `Pengguna ${user.name} (@${user.username}, ${user.role}) berhasil masuk ke sistem.`,
       },
     });
 
@@ -54,6 +55,7 @@ export async function POST(request: Request) {
       success: true,
       user: {
         id: user.id,
+        username: user.username,
         name: user.name,
         email: user.email,
         role: user.role,

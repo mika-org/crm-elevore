@@ -1,0 +1,761 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import AppShell from '@/components/AppShell';
+import Modal from '@/components/Modal';
+import {
+  Wallet,
+  Plus,
+  Search,
+  TrendingUp,
+  TrendingDown,
+  CheckCircle2,
+  Clock,
+  Repeat,
+  RefreshCw,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
+import { formatRupiah, formatTanggal } from '@/lib/formatters';
+import { RECURRING_INTERVAL_LABELS } from '@/lib/financial';
+
+const INCOME_CATEGORIES = [
+  'Penjualan & Layanan',
+  'Pembayaran Proyek',
+  'Pendapatan Langganan',
+  'Investasi / Modal',
+  'Lainnya',
+];
+
+const EXPENSE_CATEGORIES = [
+  'Operasional Kantor',
+  'Gaji & SDM',
+  'Server, Domain & Cloud',
+  'Sewa & Utilitas',
+  'Marketing & Iklan',
+  'Software & Langganan',
+  'Pajak & Legal',
+  'Lainnya',
+];
+
+const PAYMENT_METHODS = [
+  { value: 'TRANSFER_BANK', label: 'Transfer Bank' },
+  { value: 'TUNAI', label: 'Tunai / Cash' },
+  { value: 'QRIS', label: 'QRIS' },
+  { value: 'KARTU_KREDIT', label: 'Kartu Kredit' },
+  { value: 'GIRO', label: 'Giro / Cek' },
+  { value: 'LAINNYA', label: 'Lainnya' },
+];
+
+export default function KeuanganPage() {
+  const [cashflows, setCashflows] = useState<any[]>([]);
+  const [summary, setSummary] = useState({
+    totalPemasukan: 0,
+    totalPengeluaran: 0,
+    saldoBersih: 0,
+    belumBayarPengeluaran: 0,
+    belumBayarPemasukan: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<'all' | 'PEMASUKAN' | 'PENGELUARAN' | 'unpaid' | 'recurring'>('all');
+  const [search, setSearch] = useState('');
+  const [generatingRecurring, setGeneratingRecurring] = useState(false);
+
+  // Modal Tambah / Edit
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<any>(null);
+  const [type, setType] = useState<'PEMASUKAN' | 'PENGELUARAN'>('PENGELUARAN');
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState('Operasional Kantor');
+  const [amount, setAmount] = useState('');
+  const [transactionDate, setTransactionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [status, setStatus] = useState<'BELUM_BAYAR' | 'SUDAH_BAYAR'>('BELUM_BAYAR');
+  const [paymentMethod, setPaymentMethod] = useState('TRANSFER_BANK');
+  const [referenceNumber, setReferenceNumber] = useState('');
+  const [notes, setNotes] = useState('');
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [recurringInterval, setRecurringInterval] = useState('MONTHLY');
+  const [billingDay, setBillingDay] = useState('');
+  const [nextBillingDate, setNextBillingDate] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const fetchCashflows = async () => {
+    try {
+      const url = new URL('/api/cashflows', window.location.origin);
+      if (activeTab === 'PEMASUKAN' || activeTab === 'PENGELUARAN') {
+        url.searchParams.set('type', activeTab);
+      } else if (activeTab === 'unpaid') {
+        url.searchParams.set('status', 'BELUM_BAYAR');
+      } else if (activeTab === 'recurring') {
+        url.searchParams.set('recurring', 'true');
+      }
+      if (search) url.searchParams.set('q', search);
+
+      const res = await fetch(url.toString());
+      const data = await res.json();
+      setCashflows(data.cashflows || []);
+      if (data.summary) setSummary(data.summary);
+      setLoading(false);
+    } catch {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchCashflows();
+  }, [activeTab, search]);
+
+  const openCreateModal = (defaultType: 'PEMASUKAN' | 'PENGELUARAN' = 'PENGELUARAN') => {
+    setEditingItem(null);
+    setType(defaultType);
+    setTitle('');
+    setCategory(defaultType === 'PEMASUKAN' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
+    setAmount('');
+    setTransactionDate(new Date().toISOString().slice(0, 10));
+    setStatus('BELUM_BAYAR');
+    setPaymentMethod('TRANSFER_BANK');
+    setReferenceNumber('');
+    setNotes('');
+    setIsRecurring(false);
+    setRecurringInterval('MONTHLY');
+    setBillingDay('');
+    setNextBillingDate('');
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (item: any) => {
+    setEditingItem(item);
+    setType(item.type);
+    setTitle(item.title || '');
+    setCategory(item.category || 'Operasional Kantor');
+    setAmount(String(item.amount || ''));
+    setTransactionDate(item.transactionDate ? new Date(item.transactionDate).toISOString().slice(0, 10) : '');
+    setStatus(item.status || 'BELUM_BAYAR');
+    setPaymentMethod(item.paymentMethod || 'TRANSFER_BANK');
+    setReferenceNumber(item.referenceNumber || '');
+    setNotes(item.notes || '');
+    setIsRecurring(Boolean(item.isRecurring));
+    setRecurringInterval(item.recurringInterval && item.recurringInterval !== 'NONE' ? item.recurringInterval : 'MONTHLY');
+    setBillingDay(item.billingDay ? String(item.billingDay) : '');
+    setNextBillingDate(item.nextBillingDate ? new Date(item.nextBillingDate).toISOString().slice(0, 10) : '');
+    setIsModalOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const payload = {
+        type,
+        title,
+        category,
+        amount: Number(amount),
+        transactionDate,
+        status,
+        paymentMethod,
+        referenceNumber,
+        notes,
+        isRecurring,
+        recurringInterval: isRecurring ? recurringInterval : 'NONE',
+        billingDay: isRecurring && billingDay ? Number(billingDay) : null,
+        nextBillingDate: isRecurring && nextBillingDate ? nextBillingDate : undefined,
+      };
+
+      const url = editingItem ? `/api/cashflows/${editingItem.id}` : '/api/cashflows';
+      const method = editingItem ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.ok) {
+        setIsModalOpen(false);
+        fetchCashflows();
+      } else {
+        const d = await res.json();
+        alert(d.error || 'Gagal menyimpan transaksi.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat menyimpan transaksi.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleStatus = async (item: any) => {
+    const nextStatus = item.status === 'BELUM_BAYAR' ? 'SUDAH_BAYAR' : 'BELUM_BAYAR';
+    try {
+      const res = await fetch(`/api/cashflows/${item.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) {
+        fetchCashflows();
+      } else {
+        alert('Gagal mengubah status pembayaran.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat mengubah status.');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Hapus catatan transaksi kas ini?')) return;
+    try {
+      const res = await fetch(`/api/cashflows/${id}`, { method: 'DELETE' });
+      if (res.ok) fetchCashflows();
+      else alert('Gagal menghapus transaksi.');
+    } catch {
+      alert('Terjadi kesalahan saat menghapus transaksi.');
+    }
+  };
+
+  const handleGenerateRecurring = async (cashflowId?: string) => {
+    const msg = cashflowId
+      ? 'Terbitkan transaksi siklus berikutnya sekarang (status Belum Bayar)?'
+      : 'Terbitkan semua transaksi berulang yang sudah memasuki jadwal?';
+    if (!confirm(msg)) return;
+
+    setGeneratingRecurring(true);
+    try {
+      const res = await fetch('/api/cashflows/generate-recurring', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cashflowId ? { cashflowId } : {}),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (data.generatedCount > 0) {
+          alert(`Berhasil menerbitkan ${data.generatedCount} transaksi berulang baru!`);
+          fetchCashflows();
+        } else {
+          alert(data.message || 'Belum ada transaksi berulang yang jatuh tempo saat ini.');
+        }
+      } else {
+        alert(data.error || 'Gagal menerbitkan transaksi berulang.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat menerbitkan transaksi berulang.');
+    } finally {
+      setGeneratingRecurring(false);
+    }
+  };
+
+  const categories = type === 'PEMASUKAN' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+
+  return (
+    <AppShell
+      title="Kas & Keuangan Perusahaan"
+      subtitle="Catat pemasukan, pengeluaran operasional, tagihan berulang (recurring), dan status pembayaran"
+      actions={
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => openCreateModal('PEMASUKAN')}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Pemasukan</span>
+          </button>
+          <button
+            onClick={() => openCreateModal('PENGELUARAN')}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white rounded-xl text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Pengeluaran</span>
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        {/* Ringkasan KPI */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Pemasukan (Lunas)</span>
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <TrendingUp className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-lg font-extrabold text-emerald-600 mt-2">{formatRupiah(summary.totalPemasukan)}</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Belum diterima: {formatRupiah(summary.belumBayarPemasukan)}
+            </p>
+          </div>
+
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Pengeluaran (Lunas)</span>
+              <div className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                <TrendingDown className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-lg font-extrabold text-rose-600 mt-2">{formatRupiah(summary.totalPengeluaran)}</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Belum dibayar: {formatRupiah(summary.belumBayarPengeluaran)}
+            </p>
+          </div>
+
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Arus Kas Bersih</span>
+              <div className="w-8 h-8 rounded-xl bg-purple-50 text-[#7033F5] flex items-center justify-center">
+                <Wallet className="w-4 h-4" />
+              </div>
+            </div>
+            <p className={`text-lg font-extrabold mt-2 ${summary.saldoBersih >= 0 ? 'text-slate-900' : 'text-rose-600'}`}>
+              {formatRupiah(summary.saldoBersih)}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">Pemasukan - Pengeluaran lunas</p>
+          </div>
+
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Kewajiban Belum Bayar</span>
+              <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                <Clock className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-lg font-extrabold text-amber-600 mt-2">
+              {formatRupiah(summary.belumBayarPengeluaran)}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">Pengeluaran menunggu pembayaran</p>
+          </div>
+        </div>
+
+        {/* Filter Tabs */}
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: 'all', label: 'Semua Transaksi', activeClass: 'bg-slate-900 text-white' },
+            { id: 'PEMASUKAN', label: 'Pemasukan', activeClass: 'bg-emerald-600 text-white' },
+            { id: 'PENGELUARAN', label: 'Pengeluaran', activeClass: 'bg-rose-600 text-white' },
+            { id: 'unpaid', label: 'Belum Bayar', activeClass: 'bg-amber-600 text-white' },
+            { id: 'recurring', label: 'Berulang (Recurring)', activeClass: 'bg-[#7033F5] text-white' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id as any)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === tab.id
+                  ? `${tab.activeClass} shadow-xs`
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+
+          {activeTab === 'recurring' && (
+            <button
+              type="button"
+              disabled={generatingRecurring}
+              onClick={() => handleGenerateRecurring()}
+              className="ml-auto px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${generatingRecurring ? 'animate-spin' : ''}`} />
+              <span>{generatingRecurring ? 'Memproses...' : 'Terbitkan Jadwal Jatuh Tempo'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Pencarian */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Cari kode, judul, kategori, atau referensi..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+        </div>
+
+        {/* Tabel Transaksi Kas */}
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+                  <th className="px-5 py-3.5">Kode & Siklus</th>
+                  <th className="px-4 py-3.5">Jenis</th>
+                  <th className="px-4 py-3.5">Judul & Kategori</th>
+                  <th className="px-4 py-3.5">Tanggal</th>
+                  <th className="px-4 py-3.5 text-right">Nominal</th>
+                  <th className="px-4 py-3.5 text-center">Status</th>
+                  <th className="px-5 py-3.5 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {loading ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-10 text-slate-400">
+                      Memuat catatan kas & keuangan...
+                    </td>
+                  </tr>
+                ) : cashflows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="text-center py-12 text-slate-400">
+                      Belum ada transaksi kas pada kategori ini.
+                    </td>
+                  </tr>
+                ) : (
+                  cashflows.map((item) => (
+                    <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="px-5 py-3.5">
+                        <span className="font-mono text-xs font-bold text-indigo-600 block">
+                          {item.code}
+                        </span>
+                        {item.isRecurring && (
+                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 text-[#7033F5] text-[10px] font-bold">
+                            <Repeat className="w-2.5 h-2.5" />
+                            <span>
+                              {RECURRING_INTERVAL_LABELS[item.recurringInterval] || 'Berulang'}
+                              {item.billingDay ? ` · Tgl ${item.billingDay}` : ''}
+                            </span>
+                          </div>
+                        )}
+                        {item.isRecurring && item.nextBillingDate && (
+                          <p className="text-[10px] text-slate-400 mt-0.5">
+                            Berikutnya: {formatTanggal(item.nextBillingDate)}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        {item.type === 'PEMASUKAN' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                            <TrendingUp className="w-3 h-3" />
+                            Pemasukan
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold">
+                            <TrendingDown className="w-3 h-3" />
+                            Pengeluaran
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="font-bold text-slate-900">{item.title}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {item.category}
+                          {item.referenceNumber ? ` · Ref: ${item.referenceNumber}` : ''}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-slate-600">
+                        <p className="font-medium text-slate-800">{formatTanggal(item.transactionDate)}</p>
+                        {item.paidAt && (
+                          <p className="text-[10px] text-emerald-600 font-medium">
+                            Dibayar: {formatTanggal(item.paidAt)}
+                          </p>
+                        )}
+                      </td>
+                      <td
+                        className={`px-4 py-3.5 text-right font-extrabold ${
+                          item.type === 'PEMASUKAN' ? 'text-emerald-600' : 'text-rose-600'
+                        }`}
+                      >
+                        {item.type === 'PEMASUKAN' ? '+' : '-'} {formatRupiah(item.amount)}
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        {item.status === 'SUDAH_BAYAR' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(item)}
+                            title="Klik untuk ubah kembali ke Belum Bayar"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-bold transition-colors cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Sudah Bayar</span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold">
+                            <Clock className="w-3 h-3" />
+                            <span>Belum Bayar</span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {item.status === 'BELUM_BAYAR' && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleStatus(item)}
+                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+                              title="Ubah status menjadi Sudah Bayar"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>Bayar</span>
+                            </button>
+                          )}
+
+                          {item.isRecurring && (
+                            <button
+                              type="button"
+                              disabled={generatingRecurring}
+                              onClick={() => handleGenerateRecurring(item.id)}
+                              className="p-1.5 text-purple-600 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                              title="Terbitkan Siklus Berikutnya Sekarang"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(item)}
+                            className="p-1.5 text-slate-600 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                            title="Edit Transaksi"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(item.id)}
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                            title="Hapus Transaksi"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* Modal Tambah / Edit Transaksi Kas */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingItem ? 'Edit Transaksi Kas' : 'Catat Pemasukan / Pengeluaran'}
+        subtitle={
+          editingItem
+            ? `Kode: ${editingItem.code}`
+            : 'Tambahkan catatan arus kas perusahaan beserta jadwal berulang jika diperlukan'
+        }
+      >
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          {/* Pilihan Jenis Transaksi */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setType('PEMASUKAN');
+                if (!INCOME_CATEGORIES.includes(category)) setCategory(INCOME_CATEGORIES[0]);
+              }}
+              className={`py-2.5 px-3 rounded-xl border font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                type === 'PEMASUKAN'
+                  ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-xs'
+                  : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
+              }`}
+            >
+              <TrendingUp className="w-4 h-4" />
+              <span>Pemasukan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setType('PENGELUARAN');
+                if (!EXPENSE_CATEGORIES.includes(category)) setCategory(EXPENSE_CATEGORIES[0]);
+              }}
+              className={`py-2.5 px-3 rounded-xl border font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                type === 'PENGELUARAN'
+                  ? 'bg-rose-50 border-rose-500 text-rose-700 shadow-xs'
+                  : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
+              }`}
+            >
+              <TrendingDown className="w-4 h-4" />
+              <span>Pengeluaran</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Judul / Deskripsi Transaksi *</label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={type === 'PEMASUKAN' ? 'Contoh: Pendapatan Retainer Bulanan' : 'Contoh: Sewa Server Cloud VPS'}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Kategori</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-indigo-500"
+              >
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Nominal (IDR) *</label>
+              <input
+                type="number"
+                required
+                min="1"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Contoh: 2500000"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Tanggal Transaksi *</label>
+              <input
+                type="date"
+                required
+                value={transactionDate}
+                onChange={(e) => setTransactionDate(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Status Pembayaran</label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as 'BELUM_BAYAR' | 'SUDAH_BAYAR')}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-indigo-500"
+              >
+                <option value="BELUM_BAYAR">Belum Bayar</option>
+                <option value="SUDAH_BAYAR">Sudah Bayar</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Metode Pembayaran</label>
+              <select
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+              >
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Nomor Referensi / Bukti</label>
+              <input
+                type="text"
+                value={referenceNumber}
+                onChange={(e) => setReferenceNumber(e.target.value)}
+                placeholder="Opsional (mis. TRF-BCA-001)"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          {/* Pengaturan Recurring */}
+          <div className="border border-purple-200/80 rounded-xl p-3.5 bg-purple-50/40 space-y-3">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={isRecurring}
+                onChange={(e) => setIsRecurring(e.target.checked)}
+                className="w-4 h-4 rounded accent-[#7033F5]"
+              />
+              <Repeat className="w-3.5 h-3.5 text-[#7033F5]" />
+              <span className="font-bold text-slate-800">Aktifkan Transaksi Berulang (Recurring)</span>
+            </label>
+
+            {isRecurring && (
+              <div className={`grid grid-cols-1 ${editingItem ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3 pt-1`}>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Siklus Berulang</label>
+                  <select
+                    value={recurringInterval}
+                    onChange={(e) => setRecurringInterval(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#7033F5]"
+                  >
+                    <option value="MONTHLY">Bulanan (1 Bln)</option>
+                    <option value="QUARTERLY">Triwulan (3 Bln)</option>
+                    <option value="SEMI_ANNUAL">Semester (6 Bln)</option>
+                    <option value="ANNUAL">Tahunan (12 Bln)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tanggal Tagih (1–31)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="31"
+                    value={billingDay}
+                    onChange={(e) => setBillingDay(e.target.value)}
+                    placeholder="Opsional (mis. 1 atau 25)"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#7033F5]"
+                  />
+                </div>
+                {editingItem && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Jadwal Berikutnya</label>
+                    <input
+                      type="date"
+                      value={nextBillingDate}
+                      onChange={(e) => setNextBillingDate(e.target.value)}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-[#7033F5]"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Catatan</label>
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Catatan tambahan..."
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2 bg-[#7033F5] hover:bg-[#5E26D9] text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {submitting ? 'Menyimpan...' : editingItem ? 'Simpan Perubahan' : 'Simpan Transaksi'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </AppShell>
+  );
+}
