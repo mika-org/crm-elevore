@@ -1,428 +1,491 @@
 import { jsPDF } from 'jspdf';
-import { formatRupiah, formatTanggalLengkap, terbilangRupiah } from './formatters';
+import { formatTanggalLengkap } from './formatters';
 
-interface CompanyData {
-  name: string;
+export interface CompanyData {
+  name?: string | null;
   legalName?: string | null;
   email?: string | null;
   phone?: string | null;
+  website?: string | null;
   address?: string | null;
   city?: string | null;
   taxNumber?: string | null;
+  logoUrl?: string | null;
   bankName?: string | null;
   bankAccountName?: string | null;
   bankAccountNumber?: string | null;
 }
 
-export function generateQuotationPdf(quotation: any, company: CompanyData) {
+function formatRpCompact(amount: number | string | null | undefined): string {
+  const num = Math.round(Number(amount) || 0);
+  return `Rp${new Intl.NumberFormat('id-ID').format(num)}`;
+}
+
+async function loadImageAsPngDataUrl(url: string): Promise<string | null> {
+  if (typeof window === 'undefined' || !url) return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise<string | null>((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const objectUrl = URL.createObjectURL(blob);
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth || 192;
+          canvas.height = img.naturalHeight || 192;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(objectUrl);
+            resolve(null);
+            return;
+          }
+          ctx.drawImage(img, 0, 0);
+          const dataUrl = canvas.toDataURL('image/png');
+          URL.revokeObjectURL(objectUrl);
+          resolve(dataUrl);
+        } catch {
+          URL.revokeObjectURL(objectUrl);
+          resolve(null);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      };
+      img.src = objectUrl;
+    });
+  } catch {
+    return null;
+  }
+}
+
+function drawHeaderAndDecorations(
+  doc: jsPDF,
+  company: CompanyData,
+  logoDataUrl: string | null
+) {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const navy: [number, number, number] = [24, 35, 63];
+
+  // 1. Center Watermark (subtle background logo)
+  if (logoDataUrl) {
+    try {
+      doc.saveGraphicsState();
+      const GState = (doc as any).GState;
+      if (GState) {
+        doc.setGState(new GState({ opacity: 0.08 }));
+      }
+      const wmSize = 95;
+      doc.addImage(
+        logoDataUrl,
+        'PNG',
+        (pageWidth - wmSize) / 2,
+        118,
+        wmSize,
+        wmSize
+      );
+      doc.restoreGraphicsState();
+    } catch {
+      // Abaikan jika watermark gagal dirender
+    }
+  }
+
+  // 2. Bottom-Right Decorative Swooshes (Coral Red & Teal)
+  try {
+    // Coral ribbon
+    doc.setFillColor(246, 94, 94);
+    doc.moveTo(pageWidth - 52, pageHeight - 8);
+    doc.curveTo(
+      pageWidth - 28,
+      pageHeight - 8,
+      pageWidth - 10,
+      pageHeight - 18,
+      pageWidth,
+      pageHeight - 36
+    );
+    doc.lineTo(pageWidth, pageHeight - 20);
+    doc.curveTo(
+      pageWidth - 12,
+      pageHeight - 8,
+      pageWidth - 30,
+      pageHeight - 4,
+      pageWidth - 44,
+      pageHeight - 4
+    );
+    doc.close();
+    doc.fill();
+
+    // Teal ribbon
+    doc.setFillColor(72, 179, 165);
+    doc.moveTo(pageWidth - 65, pageHeight);
+    doc.curveTo(
+      pageWidth - 35,
+      pageHeight - 1,
+      pageWidth - 14,
+      pageHeight - 7,
+      pageWidth,
+      pageHeight - 18
+    );
+    doc.lineTo(pageWidth, pageHeight);
+    doc.close();
+    doc.fill();
+  } catch {
+    // Fallback sederhana jika path API tidak tersedia
+  }
+
+  // 3. Header Left: Logo + Brand Wordmark
+  const brandName = (company.name || 'Elevore').trim();
+  const fullLegal = (company.legalName || 'Elevore Digital Business Solutions').trim();
+  const subtitle = fullLegal.toLowerCase().startsWith(brandName.toLowerCase())
+    ? fullLegal.slice(brandName.length).trim()
+    : fullLegal;
+
+  const leftCenterX = 28;
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, 'PNG', leftCenterX - 6, 5.5, 12, 12);
+    } catch {}
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(14);
+  doc.setTextColor(...navy);
+  doc.text(brandName.toLowerCase(), leftCenterX, 22, { align: 'center' });
+
+  if (subtitle) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(subtitle, leftCenterX, 25, { align: 'center' });
+  }
+
+  // 4. Header Right: Website, Phone, Email + small navy icons
+  const rightTextX = pageWidth - 26;
+  const iconX = pageWidth - 22.5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(51, 65, 85);
+
+  const website = company.website || 'Elevore.web.id';
+  const phone = company.phone || '+62 857-2424-4474';
+  const email = company.email || 'admin@elevore.web.id';
+
+  // Website row
+  doc.text(website, rightTextX, 13.5, { align: 'right' });
+  doc.setDrawColor(...navy);
+  doc.setLineWidth(0.3);
+  doc.circle(iconX + 1.5, 12.6, 1.6, 'S');
+  doc.line(iconX - 0.1, 12.6, iconX + 3.1, 12.6);
+  doc.line(iconX + 1.5, 11.0, iconX + 1.5, 14.2);
+
+  // Phone row
+  doc.text(phone, rightTextX, 18.2, { align: 'right' });
+  doc.setFillColor(...navy);
+  doc.roundedRect(iconX, 16.0, 3.0, 2.8, 0.5, 0.5, 'F');
+  doc.setDrawColor(255, 255, 255);
+  doc.setLineWidth(0.3);
+  doc.line(iconX + 0.8, 16.8, iconX + 2.2, 18.1);
+
+  // Email row
+  doc.text(email, rightTextX, 22.8, { align: 'right' });
+  doc.setFillColor(...navy);
+  doc.rect(iconX - 0.3, 20.6, 3.6, 2.6, 'F');
+  doc.setDrawColor(255, 255, 255);
+  doc.setLineWidth(0.3);
+  doc.line(iconX - 0.3, 20.6, iconX + 1.5, 22.0);
+  doc.line(iconX + 3.3, 20.6, iconX + 1.5, 22.0);
+
+  // 5. Top Divider Bar (thick left half, thin right half)
+  doc.setFillColor(...navy);
+  doc.rect(0, 27.5, pageWidth * 0.44, 1.4, 'F');
+  doc.rect(0, 28.3, pageWidth, 0.6, 'F');
+}
+
+function drawStyledDocument(
+  doc: jsPDF,
+  options: {
+    docTitle: string;
+    docNumberLabel: string;
+    docNumber: string;
+    issueDate: string;
+    dueDate: string;
+    dueDateTextPrefix: string;
+    recipientName: string;
+    totalLabel: string;
+    items: Array<{ name: string; unitPrice: number; quantity: number; total: number }>;
+    subtotal: number;
+    taxRate: number;
+    taxAmount: number;
+    discountAmount: number;
+    totalAmount: number;
+    company: CompanyData;
+  }
+) {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 22;
+  const tableWidth = pageWidth - marginX * 2; // 166mm
+
+  // Centered Underlined Title (INVOICE / SURAT PENAWARAN)
+  let y = 39;
+  doc.setFont('times', 'bold');
+  doc.setFontSize(13.5);
+  doc.setTextColor(0, 0, 0);
+  doc.text(options.docTitle, pageWidth / 2, y, { align: 'center' });
+  const titleWidth = doc.getTextWidth(options.docTitle);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.45);
+  doc.line(pageWidth / 2 - titleWidth / 2, y + 1, pageWidth / 2 + titleWidth / 2, y + 1);
+
+  // Metadata: Invoice# & Tanggal
+  y += 9;
+  doc.setFontSize(10.5);
+  doc.setFont('times', 'bold');
+  doc.text(options.docNumberLabel, marginX + 2, y);
+  doc.setFont('times', 'normal');
+  doc.text(options.docNumber || '-', marginX + 28, y);
+
+  y += 7;
+  doc.setFont('times', 'bold');
+  doc.text('Tanggal', marginX + 2, y);
+  doc.setFont('times', 'normal');
+  doc.text(formatTanggalLengkap(options.issueDate), marginX + 28, y);
+
+  // Ditujukan Kepada & Total Tagihan
+  y += 14;
+  doc.setFont('times', 'normal');
+  doc.setFontSize(10.5);
+  doc.text('Ditujukan Kepada', marginX + 2, y);
+
+  y += 7;
+  doc.setFont('times', 'bold');
+  doc.text(options.recipientName || '-', marginX + 2, y);
+
+  // Right side: Total Tagihan
+  const totalBlockX = 128;
+  doc.setFont('times', 'normal');
+  doc.text(options.totalLabel, totalBlockX, y);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(12.5);
+  doc.text(formatRpCompact(options.totalAmount), totalBlockX, y + 7.5);
+
+  // Items Table (Bordered Black Grid, min 4 rows)
+  y += 18;
+  const colItemW = 58;
+  const colHargaW = 44;
+  const colQtyW = 24;
+  const colTotalW = tableWidth - colItemW - colHargaW - colQtyW; // 40mm
+
+  const xItem = marginX;
+  const xHarga = xItem + colItemW;
+  const xQty = xHarga + colHargaW;
+  const xTotal = xQty + colQtyW;
+  const rowH = 8;
+
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.35);
+
+  // Table Header
+  doc.rect(xItem, y, colItemW, rowH);
+  doc.rect(xHarga, y, colHargaW, rowH);
+  doc.rect(xQty, y, colQtyW, rowH);
+  doc.rect(xTotal, y, colTotalW, rowH);
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(0, 0, 0);
+  doc.text('Item', xItem + colItemW / 2, y + 5.3, { align: 'center' });
+  doc.text('Harga', xHarga + colHargaW / 2, y + 5.3, { align: 'center' });
+  doc.text('Qty', xQty + colQtyW / 2, y + 5.3, { align: 'center' });
+  doc.text('Total', xTotal + colTotalW / 2, y + 5.3, { align: 'center' });
+  y += rowH;
+
+  // Table Rows (pad to minimum 4 rows like template)
+  const rawItems = options.items || [];
+  const rowCount = Math.max(4, rawItems.length);
+  doc.setFont('times', 'normal');
+  doc.setFontSize(10);
+
+  for (let i = 0; i < rowCount; i++) {
+    const it = rawItems[i];
+    doc.rect(xItem, y, colItemW, rowH);
+    doc.rect(xHarga, y, colHargaW, rowH);
+    doc.rect(xQty, y, colQtyW, rowH);
+    doc.rect(xTotal, y, colTotalW, rowH);
+
+    if (it) {
+      const label = it.name.length > 34 ? `${it.name.slice(0, 32)}...` : it.name;
+      doc.text(label, xItem + 2.5, y + 5.3);
+      doc.text(formatRpCompact(it.unitPrice), xHarga + colHargaW / 2, y + 5.3, { align: 'center' });
+      doc.text(String(it.quantity), xQty + colQtyW / 2, y + 5.3, { align: 'center' });
+      doc.text(formatRpCompact(it.total), xTotal + colTotalW / 2, y + 5.3, { align: 'center' });
+    }
+    y += rowH;
+  }
+
+  // Summary Section (aligned under Harga & Total)
+  y += 6.5;
+  const labelCenterX = xHarga + colHargaW / 2;
+  const valueCenterX = xTotal + colTotalW / 2;
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(10.5);
+  doc.text('Sub Total', labelCenterX, y, { align: 'center' });
+  doc.text(formatRpCompact(options.subtotal), valueCenterX, y, { align: 'center' });
+
+  y += 7;
+  const pajakLabel = options.taxRate > 0 ? `Pajak (${options.taxRate}%)` : 'Pajak';
+  doc.text(pajakLabel, labelCenterX, y, { align: 'center' });
+  doc.text(formatRpCompact(options.taxAmount), valueCenterX, y, { align: 'center' });
+
+  y += 7;
+  doc.text('Discount', labelCenterX, y, { align: 'center' });
+  doc.text(formatRpCompact(options.discountAmount), valueCenterX, y, { align: 'center' });
+
+  // Thick horizontal divider before Grand Total
+  y += 3.5;
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.75);
+  doc.line(xHarga, y, marginX + tableWidth, y);
+
+  y += 5.5;
+  doc.setFont('times', 'normal');
+  doc.text('Grand Total', labelCenterX, y, { align: 'center' });
+  doc.text(formatRpCompact(options.totalAmount), valueCenterX, y, { align: 'center' });
+
+  // Detail Pembayaran
+  y += 14;
+  doc.setFont('times', 'bold');
+  doc.setFontSize(10.5);
+  doc.text('Detail Pembayaran', marginX + 2, y);
+
+  const colonX = marginX + 56;
+  const valX = marginX + 63;
+
+  y += 7;
+  doc.setFont('times', 'normal');
+  doc.text('Metode Pembayaran', marginX + 2, y);
+  doc.text(':', colonX, y);
+  doc.text('Transfer Bank', valX, y);
+
+  y += 7;
+  doc.text('Nama Bank', marginX + 2, y);
+  doc.text(':', colonX, y);
+  doc.text(options.company.bankName || 'Bank Negara Indonesia (BNI)', valX, y);
+
+  y += 7;
+  doc.text('No, Rekening', marginX + 2, y);
+  doc.text(':', colonX, y);
+  const accNum = options.company.bankAccountNumber || '2057408168';
+  const accName = options.company.bankAccountName || 'Muhammad Faiz Faqihuddin yusuf';
+  doc.text(`${accNum} A.N ${accName}`, valX, y);
+
+  // Closing Paragraph (with bold due date)
+  y += 14;
+  const dueStr = formatTanggalLengkap(options.dueDate);
+  const brandShort = options.company.name || 'Elevore';
+  const line1Prefix = options.dueDateTextPrefix;
+  doc.setFont('times', 'normal');
+  doc.text(line1Prefix, marginX + 2, y);
+  const prefixW = doc.getTextWidth(line1Prefix);
+
+  doc.setFont('times', 'bold');
+  doc.text(`${dueStr}.`, marginX + 2 + prefixW, y);
+  const dueW = doc.getTextWidth(`${dueStr}.`);
+
+  doc.setFont('times', 'normal');
+  doc.text(' Kami ucapkan', marginX + 2 + prefixW + dueW, y);
+
+  y += 6.5;
+  doc.text(`terima kasih atas kepercayaan Anda kepada ${brandShort}.`, marginX + 2, y);
+
+  // Signature
+  y += 14;
+  doc.text('Hormat kami,', marginX + 2, y);
+
+  y += 14;
+  doc.text(
+    options.company.legalName || 'Elevore Digital Business Solutions',
+    marginX + 2,
+    y
+  );
+}
+
+export async function generateInvoicePdf(invoice: any, company: CompanyData) {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4',
   });
 
-  const pageWidth = doc.internal.pageSize.getWidth();
-  let y = 20;
+  const logoDataUrl =
+    (company.logoUrl ? await loadImageAsPngDataUrl(company.logoUrl) : null) ||
+    (await loadImageAsPngDataUrl('/icon-192.png'));
 
-  // Header / Kop Dokumen
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.setTextColor(30, 41, 59); // Slate-800
-  doc.text(company.name || 'PT Elevore Digital Solusindo', 20, y);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(100, 116, 139);
-  y += 6;
-  if (company.address) {
-    doc.text(`${company.address}, ${company.city || ''}`, 20, y);
-    y += 5;
-  }
-  doc.text(`Email: ${company.email || '-'} | Telp: ${company.phone || '-'} | NPWP: ${company.taxNumber || '-'}`, 20, y);
-
-  // Garis Pemisah
-  y += 8;
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.5);
-  doc.line(20, y, pageWidth - 20, y);
-
-  // Judul Dokumen
-  y += 12;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.setTextColor(15, 23, 42);
-  doc.text('SURAT PENAWARAN HARGA', 20, y);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Nomor: ${quotation.quotationNumber}`, pageWidth - 20, y, { align: 'right' });
-
-  // Informasi Pelanggan & Tanggal
-  y += 10;
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(20, y, (pageWidth - 45) / 2, 28, 2, 2, 'F');
-  doc.roundedRect(25 + (pageWidth - 45) / 2, y, (pageWidth - 45) / 2, 28, 2, 2, 'F');
-
-  // Kolom Kiri: Tujuan
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(30, 41, 59);
-  doc.text('DITUJUKAN KEPADA:', 24, y + 6);
-
-  doc.setFont('helvetica', 'normal');
-  doc.text(quotation.customer?.name || '-', 24, y + 12);
-  doc.setTextColor(100, 116, 139);
-  doc.text(quotation.customer?.company || '', 24, y + 17);
-  doc.text(`Telp/Email: ${quotation.customer?.phone || quotation.customer?.email || '-'}`, 24, y + 22);
-
-  // Kolom Kanan: Detail Penawaran
-  const colRightX = 29 + (pageWidth - 45) / 2;
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 41, 59);
-  doc.text('DETAIL DOKUMEN:', colRightX, y + 6);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Tanggal Terbit  : ${formatTanggalLengkap(quotation.date)}`, colRightX, y + 12);
-  doc.text(`Berlaku Hingga : ${formatTanggalLengkap(quotation.validUntil)}`, colRightX, y + 17);
-  doc.text(`Status          : ${quotation.status}`, colRightX, y + 22);
-
-  // Tabel Item Penawaran
-  y += 36;
-  doc.setFillColor(30, 41, 59);
-  doc.rect(20, y, pageWidth - 40, 8, 'F');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(255, 255, 255);
-  doc.text('NO', 24, y + 5.5);
-  doc.text('DESKRIPSI PRODUK / JASA', 36, y + 5.5);
-  doc.text('QTY', 115, y + 5.5, { align: 'right' });
-  doc.text('HARGA SATUAN', 145, y + 5.5, { align: 'right' });
-  doc.text('JUMLAH (IDR)', pageWidth - 24, y + 5.5, { align: 'right' });
-
-  y += 8;
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(30, 41, 59);
-
-  let no = 1;
-  for (const item of quotation.items || []) {
-    const rowHeight = item.description ? 12 : 8;
-    doc.setFillColor(no % 2 === 0 ? 248 : 255, no % 2 === 0 ? 250 : 255, no % 2 === 0 ? 252 : 255);
-    doc.rect(20, y, pageWidth - 40, rowHeight, 'F');
-
-    doc.text(String(no), 24, y + 5.5);
-    doc.text(item.name, 36, y + 5.5);
-    if (item.description) {
-      doc.setFontSize(8);
-      doc.setTextColor(100, 116, 139);
-      doc.text(item.description.slice(0, 50), 36, y + 9.5);
-      doc.setFontSize(9);
-      doc.setTextColor(30, 41, 59);
-    }
-
-    doc.text(String(item.quantity), 115, y + 5.5, { align: 'right' });
-    doc.text(formatRupiah(item.unitPrice), 145, y + 5.5, { align: 'right' });
-    doc.text(formatRupiah(item.total), pageWidth - 24, y + 5.5, { align: 'right' });
-
-    y += rowHeight;
-    no++;
-  }
-
-  // Rekapitulasi Finansial
-  y += 4;
-  const summaryX = 120;
-  doc.setFont('helvetica', 'normal');
-  doc.text('Subtotal:', summaryX, y);
-  doc.text(formatRupiah(quotation.subtotal), pageWidth - 24, y, { align: 'right' });
-
-  if (quotation.discountAmount > 0) {
-    y += 6;
-    doc.text('Diskon:', summaryX, y);
-    doc.text(`- ${formatRupiah(quotation.discountAmount)}`, pageWidth - 24, y, { align: 'right' });
-  }
-
-  y += 6;
-  doc.text(`PPN (${quotation.taxRate}%):`, summaryX, y);
-  doc.text(formatRupiah(quotation.taxAmount), pageWidth - 24, y, { align: 'right' });
-
-  y += 6;
-  doc.setDrawColor(203, 213, 225);
-  doc.line(summaryX, y, pageWidth - 20, y);
-
-  y += 6;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.text('TOTAL AKHIR:', summaryX, y);
-  doc.text(formatRupiah(quotation.totalAmount), pageWidth - 24, y, { align: 'right' });
-
-  // Terbilang
-  y += 10;
-  doc.setFillColor(241, 245, 249);
-  doc.roundedRect(20, y, pageWidth - 40, 10, 1, 1, 'F');
-  doc.setFont('helvetica', 'italic');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Terbilang: ${terbilangRupiah(quotation.totalAmount)}`, 24, y + 6.5);
-
-  // Rekening Pembayaran & Syarat Ketentuan
-  y += 16;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(30, 41, 59);
-  doc.text('Rekening Resmi Pembayaran:', 20, y);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(71, 85, 105);
-  y += 5;
-  doc.text(`${company.bankName || 'BCA'} — No. Rek: ${company.bankAccountNumber || '-'} a/n ${company.bankAccountName || company.name}`, 20, y);
-
-  if (quotation.terms) {
-    y += 8;
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(30, 41, 59);
-    doc.text('Syarat & Ketentuan:', 20, y);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
-    const splitTerms = doc.splitTextToSize(quotation.terms, 110);
-    y += 4;
-    doc.text(splitTerms, 20, y);
-  }
-
-  // Tanda Tangan
-  const sigX = pageWidth - 65;
-  const sigY = y > 220 ? y : 225;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text(company.city || 'Jakarta' + `, ${formatTanggalLengkap(new Date())}`, sigX, sigY);
-  doc.text(company.name || 'PT Elevore Digital Solusindo', sigX, sigY + 5);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 41, 59);
-  doc.text('Hormat kami,', sigX, sigY + 12);
-  doc.text('( Direktur Utama )', sigX, sigY + 35);
+  drawHeaderAndDecorations(doc, company, logoDataUrl);
+  drawStyledDocument(doc, {
+    docTitle: 'INVOICE',
+    docNumberLabel: 'Invoice#',
+    docNumber: invoice.invoiceNumber || '-',
+    issueDate: invoice.issueDate,
+    dueDate: invoice.dueDate,
+    dueDateTextPrefix: 'Mohon melakukan pembayaran paling lambat pada tanggal ',
+    recipientName: invoice.customer?.name || '-',
+    totalLabel: 'Total Tagihan',
+    items: (invoice.items || []).map((it: any) => ({
+      name: it.name || '-',
+      unitPrice: Number(it.unitPrice) || 0,
+      quantity: Number(it.quantity) || 1,
+      total: Number(it.total) || 0,
+    })),
+    subtotal: Number(invoice.subtotal) || 0,
+    taxRate: Number(invoice.taxRate) || 0,
+    taxAmount: Number(invoice.taxAmount) || 0,
+    discountAmount: Number(invoice.discountAmount) || 0,
+    totalAmount: Number(invoice.totalAmount) || 0,
+    company,
+  });
 
   return doc;
 }
 
-export function generateInvoicePdf(invoice: any, company: CompanyData) {
+export async function generateQuotationPdf(quotation: any, company: CompanyData) {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4',
   });
 
-  const pageWidth = doc.internal.pageSize.getWidth();
-  let y = 20;
+  const logoDataUrl =
+    (company.logoUrl ? await loadImageAsPngDataUrl(company.logoUrl) : null) ||
+    (await loadImageAsPngDataUrl('/icon-192.png'));
 
-  // Header / Kop Perusahaan
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.setTextColor(30, 41, 59);
-  doc.text(company.name || 'PT Elevore Digital Solusindo', 20, y);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(100, 116, 139);
-  y += 6;
-  if (company.address) {
-    doc.text(`${company.address}, ${company.city || ''}`, 20, y);
-    y += 5;
-  }
-  doc.text(`Email: ${company.email || '-'} | Telp: ${company.phone || '-'} | NPWP: ${company.taxNumber || '-'}`, 20, y);
-
-  y += 8;
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.5);
-  doc.line(20, y, pageWidth - 20, y);
-
-  // Judul Faktur / Invoice
-  y += 12;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.setTextColor(15, 23, 42);
-  doc.text('FAKTUR / INVOICE', 20, y);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Nomor: ${invoice.invoiceNumber}`, pageWidth - 20, y, { align: 'right' });
-
-  // Status Badge
-  y += 6;
-  let statusColor: [number, number, number] = [59, 130, 246]; // Blue
-  if (invoice.status === 'LUNAS') statusColor = [16, 185, 129]; // Green
-  else if (invoice.status === 'JATUH_TEMPO') statusColor = [239, 68, 68]; // Red
-  else if (invoice.status === 'SEBAGIAN') statusColor = [245, 158, 11]; // Amber
-
-  doc.setFillColor(...statusColor);
-  doc.roundedRect(pageWidth - 45, y - 3, 25, 6, 1, 1, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(255, 255, 255);
-  doc.text(invoice.status, pageWidth - 32.5, y + 1.2, { align: 'center' });
-
-  // Informasi Penerima & Tanggal
-  y += 6;
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(20, y, (pageWidth - 45) / 2, 28, 2, 2, 'F');
-  doc.roundedRect(25 + (pageWidth - 45) / 2, y, (pageWidth - 45) / 2, 28, 2, 2, 'F');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(30, 41, 59);
-  doc.text('TAGIHAN KEPADA:', 24, y + 6);
-
-  doc.setFont('helvetica', 'normal');
-  doc.text(invoice.customer?.name || '-', 24, y + 12);
-  doc.setTextColor(100, 116, 139);
-  doc.text(invoice.customer?.company || '', 24, y + 17);
-  doc.text(`Alamat: ${invoice.customer?.address || invoice.customer?.city || '-'}`, 24, y + 22);
-
-  const colRightX = 29 + (pageWidth - 45) / 2;
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 41, 59);
-  doc.text('INFORMASI TAGIHAN:', colRightX, y + 6);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Tanggal Terbit  : ${formatTanggalLengkap(invoice.issueDate)}`, colRightX, y + 12);
-  doc.text(`Jatuh Tempo     : ${formatTanggalLengkap(invoice.dueDate)}`, colRightX, y + 17);
-  if (invoice.quotationId) {
-    doc.text(`Ref. Penawaran : ${invoice.quotation?.quotationNumber || '-'}`, colRightX, y + 22);
-  }
-
-  // Tabel Item
-  y += 36;
-  doc.setFillColor(30, 41, 59);
-  doc.rect(20, y, pageWidth - 40, 8, 'F');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(255, 255, 255);
-  doc.text('NO', 24, y + 5.5);
-  doc.text('DESKRIPSI TAGIHAN', 36, y + 5.5);
-  doc.text('QTY', 115, y + 5.5, { align: 'right' });
-  doc.text('HARGA SATUAN', 145, y + 5.5, { align: 'right' });
-  doc.text('JUMLAH (IDR)', pageWidth - 24, y + 5.5, { align: 'right' });
-
-  y += 8;
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(30, 41, 59);
-
-  let no = 1;
-  for (const item of invoice.items || []) {
-    const rowHeight = item.description ? 12 : 8;
-    doc.setFillColor(no % 2 === 0 ? 248 : 255, no % 2 === 0 ? 250 : 255, no % 2 === 0 ? 252 : 255);
-    doc.rect(20, y, pageWidth - 40, rowHeight, 'F');
-
-    doc.text(String(no), 24, y + 5.5);
-    doc.text(item.name, 36, y + 5.5);
-    if (item.description) {
-      doc.setFontSize(8);
-      doc.setTextColor(100, 116, 139);
-      doc.text(item.description.slice(0, 50), 36, y + 9.5);
-      doc.setFontSize(9);
-      doc.setTextColor(30, 41, 59);
-    }
-
-    doc.text(String(item.quantity), 115, y + 5.5, { align: 'right' });
-    doc.text(formatRupiah(item.unitPrice), 145, y + 5.5, { align: 'right' });
-    doc.text(formatRupiah(item.total), pageWidth - 24, y + 5.5, { align: 'right' });
-
-    y += rowHeight;
-    no++;
-  }
-
-  // Ringkasan Keuangan Faktur
-  y += 4;
-  const summaryX = 115;
-  doc.setFont('helvetica', 'normal');
-  doc.text('Subtotal:', summaryX, y);
-  doc.text(formatRupiah(invoice.subtotal), pageWidth - 24, y, { align: 'right' });
-
-  if (invoice.discountAmount > 0) {
-    y += 6;
-    doc.text('Diskon:', summaryX, y);
-    doc.text(`- ${formatRupiah(invoice.discountAmount)}`, pageWidth - 24, y, { align: 'right' });
-  }
-
-  y += 6;
-  doc.text(`PPN (${invoice.taxRate}%):`, summaryX, y);
-  doc.text(formatRupiah(invoice.taxAmount), pageWidth - 24, y, { align: 'right' });
-
-  y += 6;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text('Total Tagihan:', summaryX, y);
-  doc.text(formatRupiah(invoice.totalAmount), pageWidth - 24, y, { align: 'right' });
-
-  y += 6;
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(16, 185, 129); // Green
-  doc.text('Telah Dibayar:', summaryX, y);
-  doc.text(formatRupiah(invoice.paidAmount), pageWidth - 24, y, { align: 'right' });
-
-  y += 6;
-  doc.setDrawColor(203, 213, 225);
-  doc.line(summaryX, y, pageWidth - 20, y);
-
-  y += 6;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(invoice.balanceAmount > 0 ? 220 : 30, invoice.balanceAmount > 0 ? 38 : 41, invoice.balanceAmount > 0 ? 38 : 59);
-  doc.text('SISA PIUTANG:', summaryX, y);
-  doc.text(formatRupiah(invoice.balanceAmount), pageWidth - 24, y, { align: 'right' });
-
-  // Terbilang
-  y += 10;
-  doc.setFillColor(241, 245, 249);
-  doc.roundedRect(20, y, pageWidth - 40, 10, 1, 1, 'F');
-  doc.setFont('helvetica', 'italic');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Terbilang: ${terbilangRupiah(invoice.totalAmount)}`, 24, y + 6.5);
-
-  // Instruksi Pembayaran
-  y += 16;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(30, 41, 59);
-  doc.text('Instruksi Pembayaran:', 20, y);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(71, 85, 105);
-  y += 5;
-  doc.text(`Transfer ke: ${company.bankName || 'BCA'}`, 20, y);
-  y += 5;
-  doc.text(`Nomor Rekening: ${company.bankAccountNumber || '-'} a/n ${company.bankAccountName || company.name}`, 20, y);
-
-  if (invoice.terms) {
-    y += 8;
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(30, 41, 59);
-    doc.text('Ketentuan Faktur:', 20, y);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
-    const splitTerms = doc.splitTextToSize(invoice.terms, 110);
-    y += 4;
-    doc.text(splitTerms, 20, y);
-  }
-
-  // Tanda Tangan & Cap Keuangan
-  const sigX = pageWidth - 65;
-  const sigY = y > 220 ? y : 225;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text(company.city || 'Jakarta' + `, ${formatTanggalLengkap(invoice.issueDate)}`, sigX, sigY);
-  doc.text('Departemen Keuangan,', sigX, sigY + 5);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(30, 41, 59);
-  doc.text('( Bagian Keuangan & Pajak )', sigX, sigY + 35);
+  drawHeaderAndDecorations(doc, company, logoDataUrl);
+  drawStyledDocument(doc, {
+    docTitle: 'SURAT PENAWARAN',
+    docNumberLabel: 'No. Penawaran',
+    docNumber: quotation.quotationNumber || '-',
+    issueDate: quotation.date,
+    dueDate: quotation.validUntil,
+    dueDateTextPrefix: 'Surat penawaran harga ini berlaku hingga tanggal ',
+    recipientName: quotation.customer?.name || '-',
+    totalLabel: 'Total Penawaran',
+    items: (quotation.items || []).map((it: any) => ({
+      name: it.name || '-',
+      unitPrice: Number(it.unitPrice) || 0,
+      quantity: Number(it.quantity) || 1,
+      total: Number(it.total) || 0,
+    })),
+    subtotal: Number(quotation.subtotal) || 0,
+    taxRate: Number(quotation.taxRate) || 0,
+    taxAmount: Number(quotation.taxAmount) || 0,
+    discountAmount: Number(quotation.discountAmount) || 0,
+    totalAmount: Number(quotation.totalAmount) || 0,
+    company,
+  });
 
   return doc;
 }

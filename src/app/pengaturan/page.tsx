@@ -261,22 +261,34 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Website Perusahaan</label>
+                <input
+                  type="text"
+                  value={settings.website || ''}
+                  onChange={(e) => setSettings({ ...settings, website: e.target.value })}
+                  placeholder="Contoh: Elevore.web.id"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+                />
+              </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Email Resmi</label>
                 <input
                   type="email"
                   value={settings.email || ''}
                   onChange={(e) => setSettings({ ...settings, email: e.target.value })}
+                  placeholder="admin@elevore.web.id"
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Telepon Kantor</label>
+                <label className="block font-semibold text-slate-700 mb-1">Telepon / WhatsApp</label>
                 <input
                   type="text"
                   value={settings.phone || ''}
                   onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
+                  placeholder="+62 857-2424-4474"
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
                 />
               </div>

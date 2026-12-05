@@ -49,12 +49,6 @@ export default function LoginPage() {
     }
   };
 
-  const handleQuickLogin = (roleUsername: string, rolePass: string) => {
-    setUsername(roleUsername);
-    setPassword(rolePass);
-    handleLogin(undefined, roleUsername, rolePass);
-  };
-
   return (
     <div className="min-h-screen w-full bg-[#f4f0fd] flex items-center justify-center p-3 sm:p-6 lg:p-8">
       <div className="w-full max-w-5xl bg-white rounded-[32px] overflow-hidden shadow-2xl border border-purple-100/60 grid grid-cols-1 lg:grid-cols-2 min-h-[600px]">
@@ -78,7 +72,7 @@ export default function LoginPage() {
           {/* Header & Typo Utama */}
           <div className="relative z-10 space-y-6">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.08] border border-white/10 text-[11px] font-medium text-slate-300 backdrop-blur-md">
-              <span className="w-2 h-2 rounded-full bg-[#a3e635] animate-pulse" />
+              <img src="/icon-192.png" alt="Elevore CRM" className="w-4 h-4 rounded object-contain" />
               <span>Platform Resmi Elevore CRM</span>
             </div>
 
@@ -195,43 +189,6 @@ export default function LoginPage() {
                 )}
               </button>
             </form>
-
-            <div className="relative my-6">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-slate-200" />
-              </div>
-              <div className="relative flex justify-center text-[11px] text-slate-400">
-                <span className="bg-white px-3 font-medium">atau masuk cepat sebagai akun demo</span>
-              </div>
-            </div>
-
-            {/* Quick Demo Login Cards */}
-            <div className="grid grid-cols-3 gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('admin', 'admin123')}
-                className="p-2.5 rounded-xl border border-slate-200 hover:border-[#7033F5] bg-white hover:bg-purple-50/50 text-center transition-all cursor-pointer group"
-              >
-                <p className="text-[11px] font-bold text-slate-900 group-hover:text-[#7033F5]">Super Admin</p>
-                <p className="text-[10px] text-slate-400 mt-0.5">@admin</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('sales', 'sales123')}
-                className="p-2.5 rounded-xl border border-slate-200 hover:border-emerald-500 bg-white hover:bg-emerald-50/50 text-center transition-all cursor-pointer group"
-              >
-                <p className="text-[11px] font-bold text-slate-900 group-hover:text-emerald-600">Tim Sales</p>
-                <p className="text-[10px] text-slate-400 mt-0.5">@sales</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('finance', 'finance123')}
-                className="p-2.5 rounded-xl border border-slate-200 hover:border-amber-500 bg-white hover:bg-amber-50/50 text-center transition-all cursor-pointer group"
-              >
-                <p className="text-[11px] font-bold text-slate-900 group-hover:text-amber-600">Keuangan</p>
-                <p className="text-[10px] text-slate-400 mt-0.5">@finance</p>
-              </button>
-            </div>
 
             <div className="pt-2 text-center flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />

@@ -156,8 +156,8 @@ export default function QuotationsPage() {
     }
   };
 
-  const handleDownloadPdf = (quotation: any) => {
-    const doc = generateQuotationPdf(quotation, company || {});
+  const handleDownloadPdf = async (quotation: any) => {
+    const doc = await generateQuotationPdf(quotation, company || {});
     doc.save(`Penawaran_${quotation.quotationNumber}.pdf`);
   };
 

@@ -439,23 +439,23 @@ model StoredFile {
 
 model CompanySetting {
   id                 String   @id @default(uuid()) @db.Uuid
-  name               String   @default("PT Elevore Digital Solusindo")
-  legalName          String?  @default("PT Elevore Digital Solusindo")
-  email              String?  @default("halo@elevore.id")
-  phone              String?  @default("+62 21 8901 2345")
-  website            String?  @default("https://elevore.id")
-  address            String?  @default("Jl. Jend. Sudirman Kav. 52-53, SCBD")
-  city               String?  @default("Jakarta Selatan")
-  postalCode         String?  @default("12190")
-  taxNumber          String?  @default("01.234.567.8-901.000") // NPWP
+  name               String   @default("Elevore")
+  legalName          String?  @default("Elevore Digital Business Solutions")
+  email              String?  @default("admin@elevore.web.id")
+  phone              String?  @default("+62 857-2424-4474")
+  website            String?  @default("Elevore.web.id")
+  address            String?  @default("")
+  city               String?  @default("")
+  postalCode         String?  @default("")
+  taxNumber          String?  @default("") // NPWP
   logoUrl            String?
-  bankName           String?  @default("Bank Central Asia (BCA)")
-  bankAccountName    String?  @default("PT Elevore Digital Solusindo")
-  bankAccountNumber  String?  @default("123-456-7890")
-  defaultTaxRate     Float    @default(11) // PPN 11%
+  bankName           String?  @default("Bank Negara Indonesia (BNI)")
+  bankAccountName    String?  @default("Muhammad Faiz Faqihuddin yusuf")
+  bankAccountNumber  String?  @default("2057408168")
+  defaultTaxRate     Float    @default(0) // PPN (%)
   currency           String   @default("IDR")
-  termsQuotation     String?  @default("1. Penawaran harga berlaku selama 14 hari kerja.\n2. Pembayaran DP 50% saat PO disetujui, pelunasan 50% setelah serah terima.\n3. Harga sudah termasuk PPN 11%.")
-  termsInvoice       String?  @default("1. Mohon transfer pembayaran ke rekening yang tertera di atas.\n2. Cantumkan nomor invoice pada berita transfer.\n3. Bukti transfer dapat diunggah ke sistem atau dikirim melalui email.")
+  termsQuotation     String?  @default("1. Penawaran harga berlaku selama 14 hari kalender.\n2. Pembayaran DP 50% saat disetujui, pelunasan 50% setelah serah terima.")
+  termsInvoice       String?  @default("Mohon melakukan pembayaran paling lambat sesuai tanggal jatuh tempo. Kami ucapkan terima kasih atas kepercayaan Anda kepada Elevore.")
   updatedAt          DateTime @updatedAt
 
   @@map("company_settings")

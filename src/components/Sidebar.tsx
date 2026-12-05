@@ -60,9 +60,11 @@ export default function Sidebar({ collapsed = false, onToggleCollapse }: Sidebar
       <div className={`flex items-center mb-8 ${collapsed ? 'justify-center' : 'justify-between px-2'}`}>
         {!collapsed && (
           <Link href="/dashboard" className="flex items-center gap-2.5 group">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-[#7033F5] to-indigo-500 flex items-center justify-center text-white shadow-md shadow-purple-500/30 group-hover:scale-105 transition-transform">
-              <span className="font-extrabold text-sm tracking-wider">E</span>
-            </div>
+            <img
+              src="/icon-192.png"
+              alt="Elevore CRM"
+              className="w-8 h-8 rounded-xl object-contain shadow-md shadow-purple-500/20 group-hover:scale-105 transition-transform"
+            />
             <div>
               <h1 className="font-extrabold text-base text-slate-900 tracking-tight leading-none group-hover:text-[#7033F5] transition-colors">
                 Elevore CRM
@@ -73,8 +75,8 @@ export default function Sidebar({ collapsed = false, onToggleCollapse }: Sidebar
         )}
 
         {collapsed && (
-          <Link href="/dashboard" className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#7033F5] to-indigo-500 flex items-center justify-center text-white shadow-md shadow-purple-500/30 mb-2">
-            <span className="font-extrabold text-base">E</span>
+          <Link href="/dashboard" className="w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shadow-md shadow-purple-500/20 mb-2">
+            <img src="/icon-192.png" alt="Elevore CRM" className="w-full h-full object-contain" />
           </Link>
         )}
 

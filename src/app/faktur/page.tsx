@@ -344,8 +344,8 @@ function InvoicesContent() {
     }
   };
 
-  const handleDownloadPdf = (invoice: any) => {
-    const doc = generateInvoicePdf(invoice, company || {});
+  const handleDownloadPdf = async (invoice: any) => {
+    const doc = await generateInvoicePdf(invoice, company || {});
     doc.save(`Faktur_${invoice.invoiceNumber}.pdf`);
   };
 
