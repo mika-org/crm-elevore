@@ -34,8 +34,8 @@ jobs:
 
             cd /var/www/html/crm-elevore
 
-            git fetch origin main
-            git reset --hard origin/main
+            git fetch origin master
+            git reset --hard origin/master
 
             STORAGE_ROOT=/var/www/storage-crm-elevore
             mkdir -p "$STORAGE_ROOT/uploads" 2>/dev/null || true
@@ -161,4 +161,3 @@ jobs:
 
             👉 *Check GitHub Actions:*
             https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
-```
