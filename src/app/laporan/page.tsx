@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import * as XLSX from 'xlsx';
 import AppShell from '@/components/AppShell';
 import Pagination from '@/components/Pagination';
+import { exportStyledReportExcel } from '@/lib/excel-export';
 import {
   BarChart3,
   TrendingUp,
@@ -55,152 +55,16 @@ export default function ReportsPage() {
   const paginatedAging = agingInvoices.slice((agingPage - 1) * agingPageSize, agingPage * agingPageSize);
   const paginatedCustomers = topCustomers.slice((custPage - 1) * custPageSize, custPage * custPageSize);
 
-  const handleExportExcel = () => {
+  const [exporting, setExporting] = useState(false);
+
+  const handleExportExcel = async () => {
     if (!data) return;
-
-    const periodLabels: Record<string, string> = {
-      all: 'Semua Periode',
-      this_month: 'Bulan Ini',
-      last_3_months: '3 Bulan Terakhir',
-      this_year: 'Tahun Ini',
-    };
-
-    const wb = XLSX.utils.book_new();
-
-    // =========================================================================
-    // SHEET 1: RINGKASAN EKSEKUTIF
-    // =========================================================================
-    const summaryRows: (string | number)[][] = [
-      ['LAPORAN FINANSIAL & CRM — ELEVORE'],
-      ['Periode Laporan', periodLabels[period] || period],
-      ['Tanggal Ekspor', formatTanggal(new Date(), true)],
-      [],
-      ['1. RINGKASAN KEUANGAN & LABA RUGI', 'Nominal (IDR)'],
-      ['Total Omset Faktur Diterbitkan', Math.round(metrics.totalInvoiceAmount || 0)],
-      ['Realisasi Pembayaran Faktur (Cash In)', Math.round(metrics.totalPaidAmount || 0)],
-      ['Pemasukan Kas Lainnya (Sudah Bayar)', Math.round(cashflow.totalPemasukanKas || 0)],
-      ['Total Pemasukan Gabungan', Math.round(cashflow.totalPemasukanGabungan || 0)],
-      ['Total Pengeluaran Kas (Sudah Bayar)', Math.round(cashflow.totalPengeluaranKas || 0)],
-      ['Laba / Arus Kas Bersih', Math.round(cashflow.labaBersih || 0)],
-      ['Total Piutang Berjalan', Math.round(metrics.totalOutstanding || 0)],
-      ['Piutang Lewat Jatuh Tempo', Math.round(metrics.totalOverdue || 0)],
-      ['Kewajiban Pengeluaran Belum Bayar', Math.round(cashflow.belumBayarPengeluaran || 0)],
-      [],
-      ['2. RINGKASAN CRM & PENJUALAN', 'Nilai'],
-      ['Total Pelanggan Aktif', metrics.totalCustomers || 0],
-      ['Total Prospek Masuk', metrics.totalLeads || 0],
-      ['Prospek Dikonversi', metrics.convertedLeads || 0],
-      ['Rasio Konversi Prospek (%)', metrics.leadConversionRate || 0],
-      ['Total Surat Penawaran', metrics.totalQuotations || 0],
-      ['Penawaran Disetujui', metrics.approvedQuotations || 0],
-      ['Rasio Persetujuan Penawaran (%)', metrics.quotationWinRate || 0],
-      [],
-      ['3. RINGKASAN UMUR PIUTANG (AR AGING)', 'Nominal (IDR)'],
-      ['Belum Jatuh Tempo', Math.round(agingBuckets.current || 0)],
-      ['Lewat 1 - 30 Hari', Math.round(agingBuckets.d1_30 || 0)],
-      ['Lewat 31 - 60 Hari', Math.round(agingBuckets.d31_60 || 0)],
-      ['Lewat > 60 Hari', Math.round(agingBuckets.d60plus || 0)],
-      [],
-      ['4. TREN BULANAN TAHUN BERJALAN', 'Omset Faktur (IDR)', 'Pemasukan Lunas (IDR)', 'Pengeluaran Kas (IDR)', 'Arus Kas Bersih (IDR)'],
-      ...monthlyStats.map((m: any) => [
-        m.month,
-        Math.round(m.sales || 0),
-        Math.round(m.profit || 0),
-        Math.round(m.expense || 0),
-        Math.round(m.net || 0),
-      ]),
-      [],
-      ['5. DISTRIBUSI PIPELINE PENJUALAN', 'Jumlah Deal', 'Total Nilai (IDR)'],
-      ...pipelineStages.map((s: any) => [s.stage, s.count || 0, Math.round(s.totalValue || 0)]),
-      [],
-      ['6. PENGELUARAN PER KATEGORI', 'Jumlah Transaksi', 'Total (IDR)', 'Persentase (%)'],
-      ...expenseByCategory.map((c: any) => [c.category, c.count || 0, Math.round(c.total || 0), c.percent || 0]),
-    ];
-
-    const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
-    wsSummary['!cols'] = [
-      { wch: 38 },
-      { wch: 22 },
-      { wch: 22 },
-      { wch: 22 },
-      { wch: 22 },
-    ];
-    XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan');
-
-    // =========================================================================
-    // SHEET 2: DETAIL TRANSAKSI LENGKAP
-    // =========================================================================
-    const detailList: any[] = data.detailTransactions || [];
-    const detailHeader = [
-      'No',
-      'Kode / Nomor',
-      'Sumber',
-      'Jenis',
-      'Tanggal',
-      'Jatuh Tempo / Tgl Bayar',
-      'Pelanggan / Kategori',
-      'Judul / Rincian Item',
-      'Subtotal (IDR)',
-      'Diskon (IDR)',
-      'PPN (%)',
-      'PPN (IDR)',
-      'Total (IDR)',
-      'Terbayar (IDR)',
-      'Sisa (IDR)',
-      'Status',
-      'Metode Pembayaran',
-      'No. Referensi',
-      'Catatan',
-    ];
-
-    const detailRows = detailList.map((t, idx) => [
-      idx + 1,
-      t.code,
-      t.source,
-      t.type,
-      t.transactionDate ? formatTanggal(t.transactionDate) : '-',
-      t.dueDate ? formatTanggal(t.dueDate) : '-',
-      t.category || '-',
-      t.title || '-',
-      Math.round(t.subtotal || 0),
-      Math.round(t.discountAmount || 0),
-      Number(t.taxRate || 0),
-      Math.round(t.taxAmount || 0),
-      Math.round(t.totalAmount || 0),
-      Math.round(t.paidAmount || 0),
-      Math.round(t.balanceAmount || 0),
-      t.status,
-      (t.paymentMethod || '-').replace(/_/g, ' '),
-      t.referenceNumber || '-',
-      t.notes || '-',
-    ]);
-
-    const wsDetail = XLSX.utils.aoa_to_sheet([detailHeader, ...detailRows]);
-    wsDetail['!cols'] = [
-      { wch: 5 },
-      { wch: 20 },
-      { wch: 16 },
-      { wch: 20 },
-      { wch: 16 },
-      { wch: 20 },
-      { wch: 26 },
-      { wch: 38 },
-      { wch: 16 },
-      { wch: 14 },
-      { wch: 10 },
-      { wch: 14 },
-      { wch: 16 },
-      { wch: 16 },
-      { wch: 16 },
-      { wch: 14 },
-      { wch: 18 },
-      { wch: 18 },
-      { wch: 30 },
-    ];
-    XLSX.utils.book_append_sheet(wb, wsDetail, 'Detail Transaksi');
-
-    const dateTag = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(wb, `Laporan_Elevore_${period}_${dateTag}.xlsx`);
+    setExporting(true);
+    try {
+      await exportStyledReportExcel(data, period);
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -223,11 +87,11 @@ export default function ReportsPage() {
           <button
             type="button"
             onClick={handleExportExcel}
-            disabled={loading || !data}
+            disabled={loading || !data || exporting}
             className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-xs cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Ekspor Excel</span>
+            <span>{exporting ? 'Menyiapkan...' : 'Ekspor Excel'}</span>
           </button>
         </div>
       }
