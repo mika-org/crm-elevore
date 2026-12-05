@@ -28,7 +28,7 @@ export async function GET(request: Request) {
       ];
     }
 
-    const [cashflows, allCashflows] = await Promise.all([
+    const [manualCashflows, allManualCashflows, allPayments] = await Promise.all([
       prisma.cashflow.findMany({
         where,
         include: {
@@ -39,14 +39,74 @@ export async function GET(request: Request) {
       prisma.cashflow.findMany({
         select: { type: true, status: true, amount: true },
       }),
+      prisma.payment.findMany({
+        include: {
+          invoice: {
+            select: {
+              id: true,
+              invoiceNumber: true,
+              customer: { select: { name: true, code: true } },
+            },
+          },
+          createdBy: { select: { id: true, name: true } },
+        },
+        orderBy: { paymentDate: 'desc' },
+      }),
     ]);
 
-    let totalPemasukan = 0;
+    // Ubah pembayaran faktur menjadi entri pemasukan kas terpadu
+    const mappedPayments = allPayments.map((p) => ({
+      id: p.id,
+      code: p.paymentNumber,
+      type: CashflowType.PEMASUKAN,
+      category: 'Pembayaran Faktur',
+      title: `Pembayaran Faktur ${p.invoice?.invoiceNumber || '-'} — ${p.invoice?.customer?.name || 'Pelanggan'}`,
+      amount: p.amount,
+      transactionDate: p.paymentDate,
+      paidAt: p.paymentDate,
+      status: CashflowStatus.SUDAH_BAYAR,
+      paymentMethod: p.paymentMethod,
+      referenceNumber: p.referenceNumber || p.invoice?.invoiceNumber || null,
+      notes: p.notes,
+      isRecurring: false,
+      recurringInterval: RecurringInterval.NONE,
+      billingDay: null,
+      nextBillingDate: null,
+      createdBy: p.createdBy,
+      source: 'INVOICE_PAYMENT' as const,
+      invoiceNumber: p.invoice?.invoiceNumber || null,
+    }));
+
+    // Filter pembayaran faktur sesuai query parameter aktif
+    const shouldIncludePayments =
+      (!type || type === 'ALL' || type === CashflowType.PEMASUKAN) &&
+      (!status || status === 'ALL' || status === CashflowStatus.SUDAH_BAYAR) &&
+      recurring !== 'true';
+
+    const filteredPayments = shouldIncludePayments
+      ? mappedPayments.filter((p) => {
+          if (!search) return true;
+          const q = search.toLowerCase();
+          return (
+            p.code.toLowerCase().includes(q) ||
+            p.title.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q) ||
+            (p.referenceNumber || '').toLowerCase().includes(q)
+          );
+        })
+      : [];
+
+    const cashflows = [
+      ...manualCashflows.map((c) => ({ ...c, source: 'CASHFLOW' as const })),
+      ...filteredPayments,
+    ].sort((a, b) => new Date(b.transactionDate).getTime() - new Date(a.transactionDate).getTime());
+
+    let totalPemasukan = allPayments.reduce((sum, p) => sum + p.amount, 0);
     let totalPengeluaran = 0;
     let belumBayarPengeluaran = 0;
     let belumBayarPemasukan = 0;
 
-    for (const c of allCashflows) {
+    for (const c of allManualCashflows) {
       if (c.type === CashflowType.PEMASUKAN) {
         if (c.status === CashflowStatus.SUDAH_BAYAR) totalPemasukan += c.amount;
         else belumBayarPemasukan += c.amount;

@@ -15,6 +15,7 @@ import {
   Package,
   BarChart3,
   History,
+  Users,
   Settings,
   ChevronLeft,
   ChevronRight,
@@ -47,6 +48,7 @@ export default function Sidebar({ collapsed = false, onToggleCollapse }: Sidebar
     { label: 'Produk & Jasa', href: '/produk', icon: Package },
     { label: 'Laporan', href: '/laporan', icon: BarChart3 },
     { label: 'Riwayat Aktivitas', href: '/aktivitas', icon: History },
+    { label: 'Manajemen Akun', href: '/akun', icon: Users },
     { label: 'Pengaturan', href: '/pengaturan', icon: Settings },
   ];
 

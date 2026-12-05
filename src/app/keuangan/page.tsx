@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import Modal from '@/components/Modal';
+import Pagination from '@/components/Pagination';
 import {
   Wallet,
   Plus,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Pencil,
   Trash2,
+  Eye,
 } from 'lucide-react';
 import { formatRupiah, formatTanggal } from '@/lib/formatters';
 import { RECURRING_INTERVAL_LABELS } from '@/lib/financial';
@@ -59,7 +61,10 @@ export default function KeuanganPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | 'PEMASUKAN' | 'PENGELUARAN' | 'unpaid' | 'recurring'>('all');
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [generatingRecurring, setGeneratingRecurring] = useState(false);
+  const [detailItem, setDetailItem] = useState<any>(null);
 
   // Modal Tambah / Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -102,6 +107,7 @@ export default function KeuanganPage() {
   };
 
   useEffect(() => {
+    setCurrentPage(1);
     fetchCashflows();
   }, [activeTab, search]);
 
@@ -383,6 +389,7 @@ export default function KeuanganPage() {
                   <th className="px-5 py-3.5">Kode & Siklus</th>
                   <th className="px-4 py-3.5">Jenis</th>
                   <th className="px-4 py-3.5">Judul & Kategori</th>
+                  <th className="px-4 py-3.5">Metode & Pencatat</th>
                   <th className="px-4 py-3.5">Tanggal</th>
                   <th className="px-4 py-3.5 text-right">Nominal</th>
                   <th className="px-4 py-3.5 text-center">Status</th>
@@ -392,23 +399,30 @@ export default function KeuanganPage() {
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-10 text-slate-400">
+                    <td colSpan={8} className="text-center py-10 text-slate-400">
                       Memuat catatan kas & keuangan...
                     </td>
                   </tr>
                 ) : cashflows.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-12 text-slate-400">
+                    <td colSpan={8} className="text-center py-12 text-slate-400">
                       Belum ada transaksi kas pada kategori ini.
                     </td>
                   </tr>
                 ) : (
-                  cashflows.map((item) => (
+                  cashflows
+                    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                    .map((item) => (
                     <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-5 py-3.5">
                         <span className="font-mono text-xs font-bold text-indigo-600 block">
                           {item.code}
                         </span>
+                        {item.source === 'INVOICE_PAYMENT' && (
+                          <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                            Dari Faktur
+                          </span>
+                        )}
                         {item.isRecurring && (
                           <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 text-[#7033F5] text-[10px] font-bold">
                             <Repeat className="w-2.5 h-2.5" />
@@ -438,10 +452,31 @@ export default function KeuanganPage() {
                         )}
                       </td>
                       <td className="px-4 py-3.5">
-                        <p className="font-bold text-slate-900">{item.title}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {item.category}
-                          {item.referenceNumber ? ` · Ref: ${item.referenceNumber}` : ''}
+                        <button
+                          type="button"
+                          onClick={() => setDetailItem(item)}
+                          className="text-left group cursor-pointer"
+                        >
+                          <p className="font-bold text-slate-900 group-hover:text-[#7033F5] transition-colors">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {item.category}
+                            {item.referenceNumber ? ` · Ref: ${item.referenceNumber}` : ''}
+                          </p>
+                          {item.notes && (
+                            <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5 max-w-xs">
+                              {item.notes}
+                            </p>
+                          )}
+                        </button>
+                      </td>
+                      <td className="px-4 py-3.5 text-slate-600">
+                        <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                          {(item.paymentMethod || 'TRANSFER_BANK').replace(/_/g, ' ')}
+                        </span>
+                        <p className="text-[10px] text-slate-400 mt-1">
+                          Oleh: {item.createdBy?.name || 'Sistem'}
                         </p>
                       </td>
                       <td className="px-4 py-3.5 text-slate-600">
@@ -460,7 +495,12 @@ export default function KeuanganPage() {
                         {item.type === 'PEMASUKAN' ? '+' : '-'} {formatRupiah(item.amount)}
                       </td>
                       <td className="px-4 py-3.5 text-center">
-                        {item.status === 'SUDAH_BAYAR' ? (
+                        {item.source === 'INVOICE_PAYMENT' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Sudah Bayar</span>
+                          </span>
+                        ) : item.status === 'SUDAH_BAYAR' ? (
                           <button
                             type="button"
                             onClick={() => handleToggleStatus(item)}
@@ -479,47 +519,64 @@ export default function KeuanganPage() {
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {item.status === 'BELUM_BAYAR' && (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleStatus(item)}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
-                              title="Ubah status menjadi Sudah Bayar"
-                            >
-                              <CheckCircle2 className="w-3 h-3" />
-                              <span>Bayar</span>
-                            </button>
-                          )}
-
-                          {item.isRecurring && (
-                            <button
-                              type="button"
-                              disabled={generatingRecurring}
-                              onClick={() => handleGenerateRecurring(item.id)}
-                              className="p-1.5 text-purple-600 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                              title="Terbitkan Siklus Berikutnya Sekarang"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-
                           <button
                             type="button"
-                            onClick={() => openEditModal(item)}
-                            className="p-1.5 text-slate-600 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
-                            title="Edit Transaksi"
+                            onClick={() => setDetailItem(item)}
+                            className="p-1.5 text-slate-500 hover:text-[#7033F5] hover:bg-purple-50 rounded-lg transition-colors cursor-pointer"
+                            title="Lihat Detail Transaksi"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Eye className="w-3.5 h-3.5" />
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(item.id)}
-                            className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
-                            title="Hapus Transaksi"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {item.source === 'INVOICE_PAYMENT' ? (
+                            <span className="text-[10px] font-medium text-slate-400 italic pl-1">
+                              Dari Faktur
+                            </span>
+                          ) : (
+                            <>
+                              {item.status === 'BELUM_BAYAR' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleStatus(item)}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+                                  title="Ubah status menjadi Sudah Bayar"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Bayar</span>
+                                </button>
+                              )}
+
+                              {item.isRecurring && (
+                                <button
+                                  type="button"
+                                  disabled={generatingRecurring}
+                                  onClick={() => handleGenerateRecurring(item.id)}
+                                  className="p-1.5 text-purple-600 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                                  title="Terbitkan Siklus Berikutnya Sekarang"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(item)}
+                                className="p-1.5 text-slate-600 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                                title="Edit Transaksi"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(item.id)}
+                                className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                                title="Hapus Transaksi"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -528,8 +585,133 @@ export default function KeuanganPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={cashflows.length}
+            currentPage={currentPage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       </div>
+
+      {/* Modal Detail Transaksi Kas */}
+      <Modal
+        isOpen={Boolean(detailItem)}
+        onClose={() => setDetailItem(null)}
+        title="Detail Transaksi Kas & Keuangan"
+        subtitle={detailItem ? `Kode: ${detailItem.code}` : ''}
+      >
+        {detailItem && (
+          <div className="space-y-4 text-xs">
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] text-slate-500 font-semibold uppercase">
+                  {detailItem.type === 'PEMASUKAN' ? 'Pemasukan' : 'Pengeluaran'}
+                  {detailItem.source === 'INVOICE_PAYMENT' ? ' · Dari Faktur' : ''}
+                </p>
+                <p
+                  className={`text-xl font-extrabold mt-0.5 ${
+                    detailItem.type === 'PEMASUKAN' ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  {detailItem.type === 'PEMASUKAN' ? '+' : '-'} {formatRupiah(detailItem.amount)}
+                </p>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                  detailItem.status === 'SUDAH_BAYAR'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-amber-100 text-amber-700'
+                }`}
+              >
+                {detailItem.status === 'SUDAH_BAYAR' ? 'Sudah Bayar' : 'Belum Bayar'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 rounded-xl bg-white border border-slate-100">
+                <p className="text-[10px] text-slate-400 font-semibold uppercase">Judul Transaksi</p>
+                <p className="font-bold text-slate-900 mt-0.5">{detailItem.title}</p>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-slate-100">
+                <p className="text-[10px] text-slate-400 font-semibold uppercase">Kategori</p>
+                <p className="font-bold text-slate-900 mt-0.5">{detailItem.category}</p>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-slate-100">
+                <p className="text-[10px] text-slate-400 font-semibold uppercase">Tanggal Transaksi</p>
+                <p className="font-semibold text-slate-800 mt-0.5">{formatTanggal(detailItem.transactionDate)}</p>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-slate-100">
+                <p className="text-[10px] text-slate-400 font-semibold uppercase">Tanggal Dibayar</p>
+                <p className="font-semibold text-slate-800 mt-0.5">
+                  {detailItem.paidAt ? formatTanggal(detailItem.paidAt, true) : '-'}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-slate-100">
+                <p className="text-[10px] text-slate-400 font-semibold uppercase">Metode Pembayaran</p>
+                <p className="font-semibold text-slate-800 mt-0.5">
+                  {(detailItem.paymentMethod || 'TRANSFER_BANK').replace(/_/g, ' ')}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-slate-100">
+                <p className="text-[10px] text-slate-400 font-semibold uppercase">No. Referensi</p>
+                <p className="font-mono font-semibold text-slate-800 mt-0.5">
+                  {detailItem.referenceNumber || '-'}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-slate-100">
+                <p className="text-[10px] text-slate-400 font-semibold uppercase">Dicatat Oleh</p>
+                <p className="font-semibold text-slate-800 mt-0.5">{detailItem.createdBy?.name || 'Sistem'}</p>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-slate-100">
+                <p className="text-[10px] text-slate-400 font-semibold uppercase">Siklus Berulang</p>
+                <p className="font-semibold text-slate-800 mt-0.5">
+                  {detailItem.isRecurring
+                    ? `${RECURRING_INTERVAL_LABELS[detailItem.recurringInterval] || 'Berulang'}${
+                        detailItem.billingDay ? ` (Tgl ${detailItem.billingDay})` : ''
+                      }`
+                    : 'Sekali Bayar'}
+                </p>
+                {detailItem.isRecurring && detailItem.nextBillingDate && (
+                  <p className="text-[10px] text-[#7033F5] font-medium mt-0.5">
+                    Jadwal berikutnya: {formatTanggal(detailItem.nextBillingDate)}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {detailItem.notes && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                <p className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Catatan</p>
+                <p className="text-slate-700 whitespace-pre-wrap">{detailItem.notes}</p>
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+              {detailItem.source !== 'INVOICE_PAYMENT' && detailItem.status === 'BELUM_BAYAR' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleToggleStatus(detailItem);
+                    setDetailItem(null);
+                  }}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl cursor-pointer"
+                >
+                  Tandai Sudah Bayar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetailItem(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Modal Tambah / Edit Transaksi Kas */}
       <Modal

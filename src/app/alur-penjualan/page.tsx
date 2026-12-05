@@ -15,6 +15,7 @@ import {
   TrendingUp,
   Edit2,
   Trash2,
+  GripVertical,
 } from 'lucide-react';
 import { formatRupiah, formatTanggal } from '@/lib/formatters';
 
@@ -31,6 +32,8 @@ export default function PipelinePage() {
   const [pipelineData, setPipelineData] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [draggedDeal, setDraggedDeal] = useState<{ id: string; stage: string } | null>(null);
+  const [dragOverStage, setDragOverStage] = useState<string | null>(null);
 
   // Modal State Tambah
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -83,14 +86,60 @@ export default function PipelinePage() {
   }, []);
 
   const handleStageChange = async (dealId: string, newStage: string) => {
+    const previousData = pipelineData;
+
+    // Optimistic UI update agar drag & drop terasa instan
+    setPipelineData((prev) => {
+      let movedDeal: any = null;
+      const withoutDeal = prev.map((group) => {
+        const found = group.deals.find((d: any) => d.id === dealId);
+        if (found) movedDeal = { ...found, stage: newStage };
+        const remaining = group.deals.filter((d: any) => d.id !== dealId);
+        return {
+          ...group,
+          deals: remaining,
+          count: remaining.length,
+          totalValue: remaining.reduce((sum: number, d: any) => sum + (Number(d.value) || 0), 0),
+        };
+      });
+
+      if (!movedDeal) return prev;
+
+      const hasTargetGroup = withoutDeal.some((g) => g.stage === newStage);
+      if (!hasTargetGroup) {
+        return [
+          ...withoutDeal,
+          {
+            stage: newStage,
+            deals: [movedDeal],
+            count: 1,
+            totalValue: Number(movedDeal.value) || 0,
+          },
+        ];
+      }
+
+      return withoutDeal.map((group) => {
+        if (group.stage !== newStage) return group;
+        const nextDeals = [movedDeal, ...group.deals];
+        return {
+          ...group,
+          deals: nextDeals,
+          count: nextDeals.length,
+          totalValue: nextDeals.reduce((sum: number, d: any) => sum + (Number(d.value) || 0), 0),
+        };
+      });
+    });
+
     try {
-      await fetch(`/api/deals/${dealId}`, {
+      const res = await fetch(`/api/deals/${dealId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ stage: newStage }),
       });
+      if (!res.ok) throw new Error('Failed');
       fetchDeals();
     } catch {
+      setPipelineData(previousData);
       alert('Gagal memindahkan peluang.');
     }
   };
@@ -199,10 +248,36 @@ export default function PipelinePage() {
               count: 0,
             };
 
+            const isDropTarget = dragOverStage === stg.id && draggedDeal?.stage !== stg.id;
+
             return (
               <div
                 key={stg.id}
-                className="w-76 shrink-0 bg-slate-100/90 rounded-2xl border border-slate-200/80 p-3.5 flex flex-col max-h-[calc(100vh-160px)]"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverStage !== stg.id) setDragOverStage(stg.id);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setDragOverStage(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const dealId = draggedDeal?.id || e.dataTransfer.getData('text/plain');
+                  const fromStage = draggedDeal?.stage;
+                  setDraggedDeal(null);
+                  setDragOverStage(null);
+                  if (dealId && fromStage !== stg.id) {
+                    handleStageChange(dealId, stg.id);
+                  }
+                }}
+                className={`w-76 shrink-0 rounded-2xl border p-3.5 flex flex-col max-h-[calc(100vh-160px)] transition-all ${
+                  isDropTarget
+                    ? 'bg-purple-50/80 border-[#7033F5] ring-2 ring-[#7033F5]/25'
+                    : 'bg-slate-100/90 border-slate-200/80'
+                }`}
               >
                 {/* Stage Header */}
                 <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 mb-3">
@@ -220,20 +295,43 @@ export default function PipelinePage() {
                 </div>
 
                 {/* Deal Cards Container */}
-                <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+                <div className="flex-1 overflow-y-auto space-y-3 pr-1 min-h-[120px]">
                   {stageGroup.deals.length === 0 ? (
-                    <div className="p-6 text-center border border-dashed border-slate-200 rounded-xl text-[11px] text-slate-400">
-                      Belum ada peluang
+                    <div
+                      className={`p-6 text-center border border-dashed rounded-xl text-[11px] transition-colors ${
+                        isDropTarget
+                          ? 'border-[#7033F5] bg-white/80 text-[#7033F5] font-semibold'
+                          : 'border-slate-200 text-slate-400'
+                      }`}
+                    >
+                      {isDropTarget ? `Lepaskan untuk pindah ke ${stg.label}` : 'Belum ada peluang'}
                     </div>
                   ) : (
                     stageGroup.deals.map((deal: any) => (
                       <div
                         key={deal.id}
-                        className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between"
+                        draggable
+                        onDragStart={(e) => {
+                          setDraggedDeal({ id: deal.id, stage: deal.stage });
+                          e.dataTransfer.setData('text/plain', deal.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragEnd={() => {
+                          setDraggedDeal(null);
+                          setDragOverStage(null);
+                        }}
+                        className={`bg-white p-3.5 rounded-xl border shadow-xs hover:shadow-md transition-all flex flex-col justify-between cursor-grab active:cursor-grabbing ${
+                          draggedDeal?.id === deal.id
+                            ? 'opacity-45 border-[#7033F5] ring-2 ring-[#7033F5]/30 scale-[0.98]'
+                            : 'border-slate-200/80'
+                        }`}
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2">
-                            <h4 className="text-xs font-bold text-slate-900 leading-snug">{deal.title}</h4>
+                            <div className="flex items-start gap-1.5 min-w-0">
+                              <GripVertical className="w-3.5 h-3.5 text-slate-300 shrink-0 mt-0.5" />
+                              <h4 className="text-xs font-bold text-slate-900 leading-snug">{deal.title}</h4>
+                            </div>
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-700 shrink-0">
                               {deal.probability}%
                             </span>

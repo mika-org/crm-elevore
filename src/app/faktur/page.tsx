@@ -4,6 +4,7 @@ import React, { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import Modal from '@/components/Modal';
+import Pagination from '@/components/Pagination';
 import {
   Receipt,
   Plus,
@@ -34,6 +35,8 @@ function InvoicesContent() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(initialFilter); // 'all', 'outstanding', 'overdue'
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modal Buat Faktur Manual
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -108,6 +111,7 @@ function InvoicesContent() {
   };
 
   useEffect(() => {
+    setCurrentPage(1);
     fetchInvoices();
   }, [activeTab, search]);
 
@@ -482,7 +486,9 @@ function InvoicesContent() {
                     </td>
                   </tr>
                 ) : (
-                  invoices.map((inv) => (
+                  invoices
+                    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                    .map((inv) => (
                     <tr key={inv.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-5 py-3.5">
                         <span className="font-mono text-xs font-bold text-indigo-600 block">
@@ -598,6 +604,13 @@ function InvoicesContent() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={invoices.length}
+            currentPage={currentPage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       </div>
 

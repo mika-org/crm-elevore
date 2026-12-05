@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
+import Pagination from '@/components/Pagination';
 import { History, Filter, User, Shield } from 'lucide-react';
 import { formatTanggal } from '@/lib/formatters';
 
@@ -9,6 +10,8 @@ export default function AuditLogsPage() {
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [entityFilter, setEntityFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const fetchLogs = async () => {
     try {
@@ -25,6 +28,7 @@ export default function AuditLogsPage() {
   };
 
   useEffect(() => {
+    setCurrentPage(1);
     fetchLogs();
   }, [entityFilter]);
 
@@ -51,6 +55,7 @@ export default function AuditLogsPage() {
               <option value="Quotation">Surat Penawaran</option>
               <option value="Invoice">Faktur / Invoice</option>
               <option value="Payment">Pembayaran</option>
+              <option value="Cashflow">Kas & Keuangan</option>
               <option value="StoredFile">File Dokumen</option>
             </select>
           </div>
@@ -83,7 +88,9 @@ export default function AuditLogsPage() {
                     </td>
                   </tr>
                 ) : (
-                  logs.map((log) => (
+                  logs
+                    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                    .map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-5 py-3.5 text-slate-600 font-medium whitespace-nowrap">
                         {formatTanggal(log.createdAt, true)}
@@ -112,6 +119,13 @@ export default function AuditLogsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={logs.length}
+            currentPage={currentPage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       </div>
     </AppShell>

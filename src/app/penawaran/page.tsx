@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import Modal from '@/components/Modal';
+import Pagination from '@/components/Pagination';
 import {
   FileText,
   Plus,
@@ -23,16 +24,23 @@ import { generateQuotationPdf } from '@/lib/pdf-generator';
 export default function QuotationsPage() {
   const [quotations, setQuotations] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
+  const [leads, setLeads] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [company, setCompany] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const defaultValidUntil = () =>
+    new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedLeadId, setSelectedLeadId] = useState('');
   const [customerId, setCustomerId] = useState('');
-  const [validDays, setValidDays] = useState(14);
+  const [validUntil, setValidUntil] = useState(defaultValidUntil);
   const [notes, setNotes] = useState('');
   const [discountType, setDiscountType] = useState<'FIXED' | 'PERCENT'>('FIXED');
   const [discountValue, setDiscountValue] = useState(0);
@@ -57,23 +65,54 @@ export default function QuotationsPage() {
     }
   };
 
+  const applyLeadToForm = (lead: any) => {
+    setSelectedLeadId(lead.id);
+    setCustomerId(lead.convertedCustomerId || '');
+    const estVal = Number(lead.estimatedValue) || 0;
+    setItems([
+      {
+        name: lead.title || '',
+        description: lead.notes || '',
+        quantity: 1,
+        unitPrice: estVal,
+        discount: 0,
+        total: estVal,
+      },
+    ]);
+    setNotes(lead.notes || '');
+  };
+
   const fetchMetadata = async () => {
     try {
-      const [cRes, pRes, sRes] = await Promise.all([
+      const [cRes, lRes, pRes, sRes] = await Promise.all([
         fetch('/api/customers').then((r) => r.json()),
+        fetch('/api/leads').then((r) => r.json()),
         fetch('/api/products').then((r) => r.json()),
         fetch('/api/settings').then((r) => r.json()),
       ]);
+      const loadedLeads = lRes.leads || [];
       setCustomers(cRes.customers || []);
+      setLeads(loadedLeads);
       setProducts(pRes.products || []);
       setCompany(sRes.settings || {});
       if (sRes.settings?.defaultTaxRate !== undefined && sRes.settings?.defaultTaxRate !== null) {
         setTaxRate(Number(sRes.settings.defaultTaxRate));
       }
+
+      // Jika dibuka dari tombol "Buat Penawaran" di halaman Prospek (?leadId=...)
+      const urlLeadId = new URLSearchParams(window.location.search).get('leadId');
+      if (urlLeadId) {
+        const matched = loadedLeads.find((l: any) => l.id === urlLeadId);
+        if (matched) {
+          applyLeadToForm(matched);
+          setIsModalOpen(true);
+        }
+      }
     } catch {}
   };
 
   useEffect(() => {
+    setCurrentPage(1);
     fetchQuotations();
   }, [statusFilter, search]);
 
@@ -131,13 +170,14 @@ export default function QuotationsPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const validUntil = new Date(Date.now() + validDays * 24 * 60 * 60 * 1000);
+      const validUntilDate = validUntil ? new Date(validUntil) : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
       const res = await fetch('/api/quotations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          customerId,
-          validUntil,
+          customerId: customerId || undefined,
+          leadId: selectedLeadId || undefined,
+          validUntil: validUntilDate,
           notes,
           discountType,
           discountValue,
@@ -148,8 +188,16 @@ export default function QuotationsPage() {
 
       if (res.ok) {
         setIsModalOpen(false);
+        setSelectedLeadId('');
+        setCustomerId('');
+        setValidUntil(defaultValidUntil());
+        setNotes('');
         setItems([{ name: '', description: '', quantity: 1, unitPrice: 0, discount: 0, total: 0 }]);
         fetchQuotations();
+        fetchMetadata();
+      } else {
+        const d = await res.json();
+        alert(d.error || 'Gagal menerbitkan surat penawaran.');
       }
     } finally {
       setSubmitting(false);
@@ -293,7 +341,9 @@ export default function QuotationsPage() {
                     </td>
                   </tr>
                 ) : (
-                  quotations.map((q) => (
+                  quotations
+                    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                    .map((q) => (
                     <tr key={q.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-5 py-3.5">
                         <span className="font-mono text-xs font-bold text-indigo-600">
@@ -363,6 +413,13 @@ export default function QuotationsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={quotations.length}
+            currentPage={currentPage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       </div>
 
@@ -375,16 +432,53 @@ export default function QuotationsPage() {
         maxWidth="4xl"
       >
         <form onSubmit={handleSubmit} className="space-y-5 text-xs">
+          {/* Sinkronisasi dari Prospek (Opsional) */}
+          <div className="p-3.5 rounded-xl bg-purple-50/50 border border-purple-200/70 space-y-2">
+            <label className="block font-bold text-slate-800">
+              Ambil Data dari Prospek (Opsional — Tersinkron Otomatis)
+            </label>
+            <select
+              value={selectedLeadId}
+              onChange={(e) => {
+                const lid = e.target.value;
+                if (!lid) {
+                  setSelectedLeadId('');
+                  return;
+                }
+                const found = leads.find((l) => l.id === lid);
+                if (found) applyLeadToForm(found);
+              }}
+              className="w-full bg-white border border-purple-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-[#7033F5]"
+            >
+              <option value="">-- Tidak menggunakan Prospek (pilih Pelanggan manual) --</option>
+              {leads.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.title} — {l.company || l.contactName} ({formatRupiah(l.estimatedValue)})
+                  {l.convertedCustomerId ? ' [Sudah Pelanggan]' : ' [Otomatis Konversi]'}
+                </option>
+              ))}
+            </select>
+            {selectedLeadId && !customerId && (
+              <p className="text-[11px] text-[#7033F5] font-medium">
+                Prospek ini akan otomatis dikonversi menjadi Pelanggan aktif dan disinkronkan saat penawaran diterbitkan.
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Pelanggan Tujuan *</label>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Pelanggan Tujuan {selectedLeadId ? '(Otomatis dari Prospek)' : '*'}
+              </label>
               <select
-                required
+                required={!selectedLeadId}
                 value={customerId}
                 onChange={(e) => setCustomerId(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
               >
-                <option value="">-- Pilih Pelanggan --</option>
+                <option value="">
+                  {selectedLeadId ? '-- Otomatis dibuat dari data Prospek --' : '-- Pilih Pelanggan --'}
+                </option>
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.code})
@@ -393,16 +487,14 @@ export default function QuotationsPage() {
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Masa Berlaku Penawaran</label>
-              <select
-                value={validDays}
-                onChange={(e) => setValidDays(Number(e.target.value))}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
-              >
-                <option value={7}>7 Hari Kalender</option>
-                <option value={14}>14 Hari Kalender</option>
-                <option value={30}>30 Hari Kalender</option>
-              </select>
+              <label className="block font-semibold text-slate-700 mb-1">Masa Berlaku Penawaran *</label>
+              <input
+                type="date"
+                required
+                value={validUntil}
+                onChange={(e) => setValidUntil(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+              />
             </div>
           </div>
 

@@ -2,12 +2,15 @@
 
 import React, { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
+import Pagination from '@/components/Pagination';
 import { CreditCard, CheckCircle2, Calendar, FileText, ArrowUpRight } from 'lucide-react';
 import { formatRupiah, formatTanggal, formatTanggalLengkap } from '@/lib/formatters';
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     fetch('/api/payments')
@@ -52,7 +55,9 @@ export default function PaymentsPage() {
                   </td>
                 </tr>
               ) : (
-                payments.map((p) => (
+                payments
+                  .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                  .map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="px-5 py-3.5 font-mono font-bold text-indigo-600">
                       {p.paymentNumber}
@@ -89,6 +94,13 @@ export default function PaymentsPage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          totalItems={payments.length}
+          currentPage={currentPage}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
     </AppShell>
   );

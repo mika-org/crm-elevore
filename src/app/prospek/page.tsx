@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import AppShell from '@/components/AppShell';
 import Modal from '@/components/Modal';
+import Pagination from '@/components/Pagination';
 import {
   UserCheck,
   Plus,
@@ -15,6 +17,7 @@ import {
   Mail,
   Phone,
   CheckCircle,
+  FileText,
 } from 'lucide-react';
 import { formatRupiah, formatTanggal } from '@/lib/formatters';
 
@@ -23,6 +26,8 @@ export default function LeadsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modal State Tambah
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -257,7 +262,9 @@ export default function LeadsPage() {
                     </td>
                   </tr>
                 ) : (
-                  leads.map((lead) => (
+                  leads
+                    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                    .map((lead) => (
                     <tr key={lead.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-5 py-3.5">
                         <p className="font-bold text-slate-900">{lead.title}</p>
@@ -285,6 +292,14 @@ export default function LeadsPage() {
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <Link
+                            href={`/penawaran?leadId=${lead.id}`}
+                            className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-[#7033F5] rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                            title="Buat Surat Penawaran dari Prospek ini"
+                          >
+                            <FileText className="w-3 h-3" />
+                            <span>Penawaran</span>
+                          </Link>
                           {lead.status !== 'DIKONVERSI' ? (
                             <button
                               onClick={() => handleConvert(lead.id)}
@@ -321,6 +336,13 @@ export default function LeadsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={leads.length}
+            currentPage={currentPage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       </div>
 

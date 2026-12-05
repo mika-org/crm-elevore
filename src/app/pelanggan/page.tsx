@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import Modal from '@/components/Modal';
+import Pagination from '@/components/Pagination';
 import {
   Building2,
   Plus,
@@ -23,6 +24,8 @@ export default function CustomersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modal State Tambah
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -254,7 +257,9 @@ export default function CustomersPage() {
                     </td>
                   </tr>
                 ) : (
-                  customers.map((c) => (
+                  customers
+                    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                    .map((c) => (
                     <tr key={c.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-5 py-3.5">
                         <span className="font-mono text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
@@ -317,6 +322,13 @@ export default function CustomersPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={customers.length}
+            currentPage={currentPage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       </div>
 

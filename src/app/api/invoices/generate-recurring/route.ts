@@ -51,62 +51,68 @@ export async function POST(request: Request) {
 
     for (const tpl of dueTemplates) {
       currentCount += 1;
-      const issueDate = tpl.nextBillingDate && !body.invoiceId ? new Date(tpl.nextBillingDate) : now;
+      const issueDate = tpl.nextBillingDate ? new Date(tpl.nextBillingDate) : now;
       const termMs = Math.max(
         24 * 60 * 60 * 1000,
         new Date(tpl.dueDate).getTime() - new Date(tpl.issueDate).getTime()
       );
       const dueDate = new Date(issueDate.getTime() + termMs);
-
-      const yearMonth = issueDate.toISOString().slice(0, 7).replace('-', '');
-      const invoiceNumber = `INV-${yearMonth}-${String(currentCount).padStart(4, '0')}`;
-
-      const newInvoice = await prisma.invoice.create({
-        data: {
-          invoiceNumber,
-          customerId: tpl.customerId,
-          issueDate,
-          dueDate,
-          status: InvoiceStatus.TERKIRIM,
-          subtotal: tpl.subtotal,
-          discountAmount: tpl.discountAmount,
-          taxRate: tpl.taxRate,
-          taxAmount: tpl.taxAmount,
-          totalAmount: tpl.totalAmount,
-          paidAmount: 0,
-          balanceAmount: tpl.totalAmount,
-          notes: tpl.notes,
-          terms: tpl.terms,
-          isRecurring: false,
-          recurringInterval: RecurringInterval.NONE,
-          parentInvoiceId: tpl.id,
-          createdById: user.id,
-          items: {
-            create: tpl.items.map((it) => ({
-              productId: it.productId,
-              name: it.name,
-              description: it.description,
-              quantity: it.quantity,
-              unitPrice: it.unitPrice,
-              discount: it.discount,
-              total: it.total,
-            })),
-          },
-        },
-        include: { customer: true, items: true },
-      });
-
       const nextDate = calculateNextBillingDate(
         issueDate,
         tpl.recurringInterval,
         tpl.billingDay
       );
 
-      await prisma.invoice.update({
-        where: { id: tpl.id },
-        data: {
-          nextBillingDate: nextDate,
-        },
+      const yearMonth = issueDate.toISOString().slice(0, 7).replace('-', '');
+      const invoiceNumber = `INV-${yearMonth}-${String(currentCount).padStart(4, '0')}`;
+
+      const newInvoice = await prisma.$transaction(async (tx) => {
+        // Pindahkan jadwal aktif recurring ke faktur siklus terbaru agar tidak terbit ganda
+        await tx.invoice.update({
+          where: { id: tpl.id },
+          data: {
+            isRecurring: false,
+            nextBillingDate: null,
+          },
+        });
+
+        // Terbitkan faktur siklus baru dengan mewarisi seluruh pengaturan faktur & recurring sebelumnya
+        return tx.invoice.create({
+          data: {
+            invoiceNumber,
+            customerId: tpl.customerId,
+            issueDate,
+            dueDate,
+            status: InvoiceStatus.TERKIRIM,
+            subtotal: tpl.subtotal,
+            discountAmount: tpl.discountAmount,
+            taxRate: tpl.taxRate,
+            taxAmount: tpl.taxAmount,
+            totalAmount: tpl.totalAmount,
+            paidAmount: 0,
+            balanceAmount: tpl.totalAmount,
+            notes: tpl.notes,
+            terms: tpl.terms,
+            isRecurring: true,
+            recurringInterval: tpl.recurringInterval,
+            billingDay: tpl.billingDay,
+            nextBillingDate: nextDate,
+            parentInvoiceId: tpl.id,
+            createdById: user.id,
+            items: {
+              create: tpl.items.map((it) => ({
+                productId: it.productId,
+                name: it.name,
+                description: it.description,
+                quantity: it.quantity,
+                unitPrice: it.unitPrice,
+                discount: it.discount,
+                total: it.total,
+              })),
+            },
+          },
+          include: { customer: true, items: true },
+        });
       });
 
       await prisma.auditLog.create({
@@ -115,7 +121,7 @@ export async function POST(request: Request) {
           action: 'GENERATE_RECURRING_INVOICE',
           entity: 'Invoice',
           entityId: newInvoice.id,
-          details: `Menerbitkan faktur berulang ${newInvoice.invoiceNumber} dari ${tpl.invoiceNumber} untuk ${tpl.customer.name}.`,
+          details: `Menerbitkan faktur berulang ${newInvoice.invoiceNumber} mengikuti pengaturan ${tpl.invoiceNumber} untuk ${tpl.customer.name}.`,
         },
       });
 

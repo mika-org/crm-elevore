@@ -44,40 +44,48 @@ export async function POST(request: Request) {
 
     for (const tpl of templates) {
       currentCount += 1;
-      const txDate = tpl.nextBillingDate && !body.cashflowId ? new Date(tpl.nextBillingDate) : now;
-      const yearMonth = txDate.toISOString().slice(0, 7).replace('-', '');
-      const prefix = tpl.type === 'PEMASUKAN' ? 'IN' : 'OUT';
-      const code = `KAS-${prefix}-${yearMonth}-${String(currentCount).padStart(4, '0')}`;
-
-      const created = await prisma.cashflow.create({
-        data: {
-          code,
-          type: tpl.type,
-          category: tpl.category,
-          title: tpl.title,
-          amount: tpl.amount,
-          transactionDate: txDate,
-          status: CashflowStatus.BELUM_BAYAR,
-          paidAt: null,
-          paymentMethod: tpl.paymentMethod,
-          referenceNumber: tpl.referenceNumber,
-          notes: tpl.notes,
-          isRecurring: false,
-          recurringInterval: RecurringInterval.NONE,
-          parentCashflowId: tpl.id,
-          createdById: user.id,
-        },
-      });
-
+      const txDate = tpl.nextBillingDate ? new Date(tpl.nextBillingDate) : now;
       const nextDate = calculateNextBillingDate(
         txDate,
         tpl.recurringInterval,
         tpl.billingDay
       );
+      const yearMonth = txDate.toISOString().slice(0, 7).replace('-', '');
+      const prefix = tpl.type === 'PEMASUKAN' ? 'IN' : 'OUT';
+      const code = `KAS-${prefix}-${yearMonth}-${String(currentCount).padStart(4, '0')}`;
 
-      await prisma.cashflow.update({
-        where: { id: tpl.id },
-        data: { nextBillingDate: nextDate },
+      const created = await prisma.$transaction(async (tx) => {
+        // Nonaktifkan flag recurring pada siklus sebelumnya agar tidak ter-generate ganda
+        await tx.cashflow.update({
+          where: { id: tpl.id },
+          data: {
+            isRecurring: false,
+            nextBillingDate: null,
+          },
+        });
+
+        // Terbitkan siklus baru dengan mewarisi seluruh pengaturan transaksi & recurring sebelumnya
+        return tx.cashflow.create({
+          data: {
+            code,
+            type: tpl.type,
+            category: tpl.category,
+            title: tpl.title,
+            amount: tpl.amount,
+            transactionDate: txDate,
+            status: CashflowStatus.BELUM_BAYAR,
+            paidAt: null,
+            paymentMethod: tpl.paymentMethod,
+            referenceNumber: tpl.referenceNumber,
+            notes: tpl.notes,
+            isRecurring: true,
+            recurringInterval: tpl.recurringInterval,
+            billingDay: tpl.billingDay,
+            nextBillingDate: nextDate,
+            parentCashflowId: tpl.id,
+            createdById: user.id,
+          },
+        });
       });
 
       await prisma.auditLog.create({
@@ -86,7 +94,7 @@ export async function POST(request: Request) {
           action: 'GENERATE_RECURRING_CASHFLOW',
           entity: 'Cashflow',
           entityId: created.id,
-          details: `Menerbitkan transaksi berulang ${created.code} ("${created.title}") dari ${tpl.code}.`,
+          details: `Menerbitkan transaksi berulang ${created.code} ("${created.title}") mengikuti pengaturan ${tpl.code}.`,
         },
       });
 

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { calculateFinancialTotals, calculateNextBillingDate } from '@/lib/financial';
-import { RecurringInterval } from '@prisma/client';
+import { InvoiceStatus, PaymentMethod, RecurringInterval } from '@prisma/client';
 
 export async function GET(
   request: Request,
@@ -50,10 +50,41 @@ export async function PUT(
 
     // Jika hanya memperbarui status
     if (body.status && !body.items) {
-      const updated = await prisma.invoice.update({
-        where: { id },
-        data: { status: body.status },
-      });
+      let updated;
+      if (body.status === InvoiceStatus.LUNAS && existing.balanceAmount > 0) {
+        const yearMonth = new Date().toISOString().slice(0, 7).replace('-', '');
+        const payCount = await prisma.payment.count();
+        const paymentNumber = `PAY-${yearMonth}-${String(payCount + 1).padStart(4, '0')}`;
+
+        updated = await prisma.$transaction(async (tx) => {
+          await tx.payment.create({
+            data: {
+              paymentNumber,
+              invoiceId: id,
+              amount: existing.balanceAmount,
+              paymentDate: new Date(),
+              paymentMethod: PaymentMethod.TRANSFER_BANK,
+              referenceNumber: existing.invoiceNumber,
+              notes: `Pelunasan otomatis saat status faktur ${existing.invoiceNumber} diubah menjadi LUNAS.`,
+              createdById: user.id,
+            },
+          });
+
+          return tx.invoice.update({
+            where: { id },
+            data: {
+              status: InvoiceStatus.LUNAS,
+              paidAmount: existing.totalAmount,
+              balanceAmount: 0,
+            },
+          });
+        });
+      } else {
+        updated = await prisma.invoice.update({
+          where: { id },
+          data: { status: body.status },
+        });
+      }
 
       await prisma.auditLog.create({
         data: {

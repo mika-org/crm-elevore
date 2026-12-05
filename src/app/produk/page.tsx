@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import Modal from '@/components/Modal';
+import Pagination from '@/components/Pagination';
 import { Package, Plus, Search, Filter, Trash2, Edit2, CheckCircle2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/formatters';
 
@@ -11,6 +12,8 @@ export default function ProductsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modal Tambah State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -52,6 +55,7 @@ export default function ProductsPage() {
   };
 
   useEffect(() => {
+    setCurrentPage(1);
     fetchProducts();
   }, [typeFilter, search]);
 
@@ -196,7 +200,9 @@ export default function ProductsPage() {
                     </td>
                   </tr>
                 ) : (
-                  products.map((p) => (
+                  products
+                    .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                    .map((p) => (
                     <tr key={p.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-5 py-3.5">
                         <span className="font-mono text-[10px] font-bold text-[#7033F5] bg-purple-50 px-2 py-0.5 rounded">
@@ -248,6 +254,13 @@ export default function ProductsPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            totalItems={products.length}
+            currentPage={currentPage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       </div>
 

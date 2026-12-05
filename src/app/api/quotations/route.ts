@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { calculateFinancialTotals } from '@/lib/financial';
-import { QuotationStatus } from '@prisma/client';
+import { CustomerStatus, LeadStatus, QuotationStatus } from '@prisma/client';
 
 export async function GET(request: Request) {
   try {
@@ -50,6 +50,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const {
       customerId,
+      leadId,
       dealId,
       date,
       validUntil,
@@ -62,11 +63,60 @@ export async function POST(request: Request) {
       terms,
     } = body;
 
-    if (!customerId || !items || !Array.isArray(items) || items.length === 0) {
+    if ((!customerId && !leadId) || !items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
-        { error: 'Pelanggan dan minimal satu item penawaran wajib diisi.' },
+        { error: 'Pelanggan (atau Prospek) dan minimal satu item penawaran wajib diisi.' },
         { status: 400 }
       );
+    }
+
+    // Jika dibuat langsung dari Prospek, sinkronkan / konversi otomatis ke Pelanggan
+    let resolvedCustomerId = customerId;
+    if (!resolvedCustomerId && leadId) {
+      const lead = await prisma.lead.findUnique({ where: { id: leadId } });
+      if (!lead) {
+        return NextResponse.json({ error: 'Prospek tidak ditemukan.' }, { status: 404 });
+      }
+
+      if (lead.convertedCustomerId) {
+        resolvedCustomerId = lead.convertedCustomerId;
+      } else {
+        const year = new Date().getFullYear();
+        const custCount = await prisma.customer.count();
+        const code = `CUST-${year}-${String(custCount + 1).padStart(3, '0')}`;
+
+        const newCustomer = await prisma.customer.create({
+          data: {
+            code,
+            name: lead.company || lead.contactName,
+            company: lead.company || null,
+            email: lead.email || null,
+            phone: lead.phone || null,
+            status: CustomerStatus.AKTIF,
+            notes: lead.notes || `Dikonversi otomatis saat pembuatan surat penawaran dari prospek "${lead.title}".`,
+            contacts: {
+              create: [
+                {
+                  name: lead.contactName,
+                  email: lead.email || null,
+                  phone: lead.phone || null,
+                  isPrimary: true,
+                },
+              ],
+            },
+          },
+        });
+
+        await prisma.lead.update({
+          where: { id: lead.id },
+          data: {
+            convertedCustomerId: newCustomer.id,
+            status: LeadStatus.DIKONVERSI,
+          },
+        });
+
+        resolvedCustomerId = newCustomer.id;
+      }
     }
 
     // Ambil pengaturan perusahaan untuk default terms & default PPN
@@ -94,7 +144,7 @@ export async function POST(request: Request) {
     const quotation = await prisma.quotation.create({
       data: {
         quotationNumber,
-        customerId,
+        customerId: resolvedCustomerId,
         dealId: dealId || null,
         date: date ? new Date(date) : new Date(),
         validUntil: validUntil ? new Date(validUntil) : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
