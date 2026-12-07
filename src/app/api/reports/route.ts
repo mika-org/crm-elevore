@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { CashflowStatus, CashflowType, InvoiceStatus, PipelineStage, QuotationStatus } from '@prisma/client';
+import { getCashflowPaymentBreakdown } from '@/lib/financial';
 
 function getDateFilter(period: string | null) {
   const now = new Date();
@@ -65,6 +66,8 @@ export async function GET(request: Request) {
           category: true,
           title: true,
           amount: true,
+          paidAmount: true,
+          balanceAmount: true,
           transactionDate: true,
           paidAt: true,
           paymentMethod: true,
@@ -113,15 +116,17 @@ export async function GET(request: Request) {
     const expenseCatMap = new Map<string, { total: number; count: number }>();
 
     for (const cf of allCashflows) {
+      const { paidAmount, balanceAmount } = getCashflowPaymentBreakdown(cf);
       if (cf.type === CashflowType.PEMASUKAN) {
-        if (cf.status === CashflowStatus.SUDAH_BAYAR) totalPemasukanKas += cf.amount;
+        totalPemasukanKas += paidAmount;
       } else {
-        if (cf.status === CashflowStatus.SUDAH_BAYAR) {
-          totalPengeluaranKas += cf.amount;
+        if (paidAmount > 0) {
+          totalPengeluaranKas += paidAmount;
           const prev = expenseCatMap.get(cf.category) || { total: 0, count: 0 };
-          expenseCatMap.set(cf.category, { total: prev.total + cf.amount, count: prev.count + 1 });
-        } else {
-          belumBayarPengeluaran += cf.amount;
+          expenseCatMap.set(cf.category, { total: prev.total + paidAmount, count: prev.count + 1 });
+        }
+        if (balanceAmount > 0) {
+          belumBayarPengeluaran += balanceAmount;
         }
       }
     }
@@ -226,7 +231,11 @@ export async function GET(request: Request) {
       });
       const cashflowsInMonth = allCashflows.filter((cf) => {
         const d = new Date(cf.transactionDate);
-        return d.getMonth() === idx && d.getFullYear() === currentYear && cf.status === CashflowStatus.SUDAH_BAYAR;
+        return (
+          d.getMonth() === idx &&
+          d.getFullYear() === currentYear &&
+          (cf.status === CashflowStatus.SUDAH_BAYAR || cf.status === CashflowStatus.SEBAGIAN)
+        );
       });
 
       const salesAmount = invoicesInMonth.reduce((sum, inv) => sum + inv.totalAmount, 0);
@@ -234,10 +243,10 @@ export async function GET(request: Request) {
         invoicesInMonth.reduce((sum, inv) => sum + inv.paidAmount, 0) +
         cashflowsInMonth
           .filter((cf) => cf.type === CashflowType.PEMASUKAN)
-          .reduce((sum, cf) => sum + cf.amount, 0);
+          .reduce((sum, cf) => sum + getCashflowPaymentBreakdown(cf).paidAmount, 0);
       const expenseAmount = cashflowsInMonth
         .filter((cf) => cf.type === CashflowType.PENGELUARAN)
-        .reduce((sum, cf) => sum + cf.amount, 0);
+        .reduce((sum, cf) => sum + getCashflowPaymentBreakdown(cf).paidAmount, 0);
 
       return {
         month,
@@ -334,26 +343,29 @@ export async function GET(request: Request) {
         referenceNumber: inv.customer?.code || '-',
         notes: inv.notes || '',
       })),
-      ...allCashflows.map((cf) => ({
-        code: cf.code,
-        source: 'Kas & Keuangan',
-        type: cf.type,
-        category: cf.category,
-        title: cf.title,
-        transactionDate: cf.transactionDate,
-        dueDate: cf.paidAt || null,
-        subtotal: cf.amount,
-        discountAmount: 0,
-        taxRate: 0,
-        taxAmount: 0,
-        totalAmount: cf.amount,
-        paidAmount: cf.status === CashflowStatus.SUDAH_BAYAR ? cf.amount : 0,
-        balanceAmount: cf.status === CashflowStatus.SUDAH_BAYAR ? 0 : cf.amount,
-        status: cf.status,
-        paymentMethod: cf.paymentMethod,
-        referenceNumber: cf.referenceNumber || '-',
-        notes: cf.notes || '',
-      })),
+      ...allCashflows.map((cf) => {
+        const { paidAmount, balanceAmount } = getCashflowPaymentBreakdown(cf);
+        return {
+          code: cf.code,
+          source: 'Kas & Keuangan',
+          type: cf.type,
+          category: cf.category,
+          title: cf.title,
+          transactionDate: cf.transactionDate,
+          dueDate: cf.paidAt || null,
+          subtotal: cf.amount,
+          discountAmount: 0,
+          taxRate: 0,
+          taxAmount: 0,
+          totalAmount: cf.amount,
+          paidAmount,
+          balanceAmount,
+          status: cf.status,
+          paymentMethod: cf.paymentMethod,
+          referenceNumber: cf.referenceNumber || '-',
+          notes: cf.notes || '',
+        };
+      }),
     ].sort((a, b) => new Date(b.transactionDate).getTime() - new Date(a.transactionDate).getTime());
 
     return NextResponse.json({

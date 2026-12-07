@@ -126,7 +126,10 @@ export async function GET() {
         id: `rec-cf-${cf.id}`,
         type: 'RECURRING_CASHFLOW',
         severity: 'info',
-        title: `Transaksi Kas Berulang Jatuh Tempo`,
+        title:
+          cf.type === CashflowType.PEMASUKAN
+            ? `Pemasukan Berulang Jatuh Tempo`
+            : `Pengeluaran Berulang Jatuh Tempo`,
         message: `${cf.title} — Rp${Math.round(cf.amount).toLocaleString('id-ID')}`,
         href: '/keuangan',
         date: (cf.nextBillingDate || now).toISOString(),

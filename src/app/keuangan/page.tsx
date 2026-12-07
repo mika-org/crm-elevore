@@ -17,6 +17,7 @@ import {
   Pencil,
   Trash2,
   Eye,
+  CreditCard,
 } from 'lucide-react';
 import { formatRupiah, formatTanggal } from '@/lib/formatters';
 import { RECURRING_INTERVAL_LABELS } from '@/lib/financial';
@@ -74,7 +75,8 @@ export default function KeuanganPage() {
   const [category, setCategory] = useState('Operasional Kantor');
   const [amount, setAmount] = useState('');
   const [transactionDate, setTransactionDate] = useState(new Date().toISOString().slice(0, 10));
-  const [status, setStatus] = useState<'BELUM_BAYAR' | 'SUDAH_BAYAR'>('BELUM_BAYAR');
+  const [status, setStatus] = useState<'BELUM_BAYAR' | 'SEBAGIAN' | 'SUDAH_BAYAR'>('BELUM_BAYAR');
+  const [paidAmount, setPaidAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('TRANSFER_BANK');
   const [referenceNumber, setReferenceNumber] = useState('');
   const [notes, setNotes] = useState('');
@@ -84,13 +86,22 @@ export default function KeuanganPage() {
   const [nextBillingDate, setNextBillingDate] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Modal Catat Pembayaran Sebagian / Pelunasan (Khusus Pemasukan)
+  const [paymentModalItem, setPaymentModalItem] = useState<any>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payMethod, setPayMethod] = useState('TRANSFER_BANK');
+  const [payRef, setPayRef] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [submittingPayment, setSubmittingPayment] = useState(false);
+
   const fetchCashflows = async () => {
     try {
       const url = new URL('/api/cashflows', window.location.origin);
       if (activeTab === 'PEMASUKAN' || activeTab === 'PENGELUARAN') {
         url.searchParams.set('type', activeTab);
       } else if (activeTab === 'unpaid') {
-        url.searchParams.set('status', 'BELUM_BAYAR');
+        url.searchParams.set('status', 'UNPAID');
       } else if (activeTab === 'recurring') {
         url.searchParams.set('recurring', 'true');
       }
@@ -119,6 +130,7 @@ export default function KeuanganPage() {
     setAmount('');
     setTransactionDate(new Date().toISOString().slice(0, 10));
     setStatus('BELUM_BAYAR');
+    setPaidAmount('');
     setPaymentMethod('TRANSFER_BANK');
     setReferenceNumber('');
     setNotes('');
@@ -137,6 +149,7 @@ export default function KeuanganPage() {
     setAmount(String(item.amount || ''));
     setTransactionDate(item.transactionDate ? new Date(item.transactionDate).toISOString().slice(0, 10) : '');
     setStatus(item.status || 'BELUM_BAYAR');
+    setPaidAmount(item.paidAmount ? String(item.paidAmount) : '');
     setPaymentMethod(item.paymentMethod || 'TRANSFER_BANK');
     setReferenceNumber(item.referenceNumber || '');
     setNotes(item.notes || '');
@@ -151,13 +164,13 @@ export default function KeuanganPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      const payload = {
+      const payload: any = {
         type,
         title,
         category,
         amount: Number(amount),
         transactionDate,
-        status,
+        status: type === 'PEMASUKAN' ? status : status === 'SEBAGIAN' ? 'BELUM_BAYAR' : status,
         paymentMethod,
         referenceNumber,
         notes,
@@ -166,6 +179,9 @@ export default function KeuanganPage() {
         billingDay: isRecurring && billingDay ? Number(billingDay) : null,
         nextBillingDate: isRecurring && nextBillingDate ? nextBillingDate : undefined,
       };
+      if (type === 'PEMASUKAN' && status === 'SEBAGIAN') {
+        payload.paidAmount = Number(paidAmount);
+      }
 
       const url = editingItem ? `/api/cashflows/${editingItem.id}` : '/api/cashflows';
       const method = editingItem ? 'PUT' : 'POST';
@@ -187,6 +203,49 @@ export default function KeuanganPage() {
       alert('Terjadi kesalahan saat menyimpan transaksi.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openPaymentModal = (item: any) => {
+    const remaining = Math.max(0, Number(item.balanceAmount ?? item.amount) || 0);
+    setPaymentModalItem(item);
+    setPayAmount(remaining > 0 ? String(Math.round(remaining)) : '');
+    setPayDate(new Date().toISOString().slice(0, 10));
+    setPayMethod(item.paymentMethod || 'TRANSFER_BANK');
+    setPayRef('');
+    setPayNotes('');
+  };
+
+  const handleSubmitPartialPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentModalItem) return;
+    setSubmittingPayment(true);
+    try {
+      const res = await fetch(`/api/cashflows/${paymentModalItem.id}/payments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: Number(payAmount),
+          paymentDate: payDate,
+          paymentMethod: payMethod,
+          referenceNumber: payRef,
+          notes: payNotes,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setPaymentModalItem(null);
+        if (detailItem?.id === paymentModalItem.id && data.cashflow) {
+          setDetailItem({ ...data.cashflow, source: 'CASHFLOW' });
+        }
+        fetchCashflows();
+      } else {
+        alert(data.error || 'Gagal mencatat pembayaran.');
+      }
+    } catch {
+      alert('Terjadi kesalahan saat mencatat pembayaran.');
+    } finally {
+      setSubmittingPayment(false);
     }
   };
 
@@ -337,7 +396,7 @@ export default function KeuanganPage() {
             { id: 'all', label: 'Semua Transaksi', activeClass: 'bg-slate-900 text-white' },
             { id: 'PEMASUKAN', label: 'Pemasukan', activeClass: 'bg-emerald-600 text-white' },
             { id: 'PENGELUARAN', label: 'Pengeluaran', activeClass: 'bg-rose-600 text-white' },
-            { id: 'unpaid', label: 'Belum Bayar', activeClass: 'bg-amber-600 text-white' },
+            { id: 'unpaid', label: 'Belum Lunas', activeClass: 'bg-amber-600 text-white' },
             { id: 'recurring', label: 'Berulang (Recurring)', activeClass: 'bg-[#7033F5] text-white' },
           ].map((tab) => (
             <button
@@ -492,7 +551,30 @@ export default function KeuanganPage() {
                           item.type === 'PEMASUKAN' ? 'text-emerald-600' : 'text-rose-600'
                         }`}
                       >
-                        {item.type === 'PEMASUKAN' ? '+' : '-'} {formatRupiah(item.amount)}
+                        <div>
+                          {item.type === 'PEMASUKAN' ? '+' : '-'} {formatRupiah(item.amount)}
+                        </div>
+                        {item.type === 'PEMASUKAN' && item.status === 'SEBAGIAN' && (
+                          <div className="mt-1 space-y-1">
+                            <p className="text-[10px] font-semibold text-sky-600">
+                              Diterima: {formatRupiah(item.paidAmount || 0)}
+                            </p>
+                            <p className="text-[10px] font-medium text-amber-600">
+                              Sisa: {formatRupiah(item.balanceAmount || 0)}
+                            </p>
+                            <div className="w-24 ml-auto h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-sky-500 rounded-full"
+                                style={{
+                                  width: `${Math.min(
+                                    100,
+                                    Math.round(((item.paidAmount || 0) / Math.max(1, item.amount)) * 100)
+                                  )}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-center">
                         {item.source === 'INVOICE_PAYMENT' ? (
@@ -510,6 +592,11 @@ export default function KeuanganPage() {
                             <CheckCircle2 className="w-3 h-3" />
                             <span>Sudah Bayar</span>
                           </button>
+                        ) : item.status === 'SEBAGIAN' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-[10px] font-bold">
+                            <CreditCard className="w-3 h-3" />
+                            <span>Sebagian</span>
+                          </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold">
                             <Clock className="w-3 h-3" />
@@ -534,7 +621,19 @@ export default function KeuanganPage() {
                             </span>
                           ) : (
                             <>
-                              {item.status === 'BELUM_BAYAR' && (
+                              {item.type === 'PEMASUKAN' && (item.status === 'BELUM_BAYAR' || item.status === 'SEBAGIAN') && (
+                                <button
+                                  type="button"
+                                  onClick={() => openPaymentModal(item)}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+                                  title="Catat pembayaran sebagian atau pelunasan"
+                                >
+                                  <CreditCard className="w-3 h-3" />
+                                  <span>{item.status === 'SEBAGIAN' ? 'Lunasi / Cicil' : 'Bayar'}</span>
+                                </button>
+                              )}
+
+                              {item.type === 'PENGELUARAN' && item.status === 'BELUM_BAYAR' && (
                                 <button
                                   type="button"
                                   onClick={() => handleToggleStatus(item)}
@@ -622,12 +721,35 @@ export default function KeuanganPage() {
                 className={`px-3 py-1 rounded-full text-[11px] font-bold ${
                   detailItem.status === 'SUDAH_BAYAR'
                     ? 'bg-emerald-100 text-emerald-700'
-                    : 'bg-amber-100 text-amber-700'
+                    : detailItem.status === 'SEBAGIAN'
+                      ? 'bg-sky-100 text-sky-700'
+                      : 'bg-amber-100 text-amber-700'
                 }`}
               >
-                {detailItem.status === 'SUDAH_BAYAR' ? 'Sudah Bayar' : 'Belum Bayar'}
+                {detailItem.status === 'SUDAH_BAYAR'
+                  ? 'Sudah Bayar'
+                  : detailItem.status === 'SEBAGIAN'
+                    ? 'Dibayar Sebagian'
+                    : 'Belum Bayar'}
               </span>
             </div>
+
+            {detailItem.type === 'PEMASUKAN' && detailItem.source !== 'INVOICE_PAYMENT' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/70">
+                  <p className="text-[10px] text-emerald-700 font-semibold uppercase">Sudah Diterima</p>
+                  <p className="text-sm font-extrabold text-emerald-700 mt-0.5">
+                    {formatRupiah(detailItem.paidAmount || 0)}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-200/70">
+                  <p className="text-[10px] text-amber-700 font-semibold uppercase">Sisa Belum Diterima</p>
+                  <p className="text-sm font-extrabold text-amber-700 mt-0.5">
+                    {formatRupiah(detailItem.balanceAmount ?? (detailItem.status === 'SUDAH_BAYAR' ? 0 : detailItem.amount))}
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="p-3 rounded-xl bg-white border border-slate-100">
@@ -688,19 +810,64 @@ export default function KeuanganPage() {
               </div>
             )}
 
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-              {detailItem.source !== 'INVOICE_PAYMENT' && detailItem.status === 'BELUM_BAYAR' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleToggleStatus(detailItem);
-                    setDetailItem(null);
-                  }}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl cursor-pointer"
-                >
-                  Tandai Sudah Bayar
-                </button>
+            {detailItem.type === 'PEMASUKAN' &&
+              Array.isArray(detailItem.installments) &&
+              detailItem.installments.length > 0 && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
+                    Riwayat Pembayaran Sebagian ({detailItem.installments.length})
+                  </p>
+                  <div className="divide-y divide-slate-200/70">
+                    {detailItem.installments.map((inst: any) => (
+                      <div key={inst.id} className="py-2 flex items-center justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-slate-800">
+                            {formatTanggal(inst.paymentDate)}
+                            <span className="ml-1.5 text-[10px] font-semibold text-slate-500">
+                              · {(inst.paymentMethod || 'TRANSFER_BANK').replace(/_/g, ' ')}
+                            </span>
+                          </p>
+                          <p className="text-[10px] text-slate-500">
+                            {inst.referenceNumber ? `Ref: ${inst.referenceNumber} · ` : ''}
+                            Oleh: {inst.createdBy?.name || 'Sistem'}
+                            {inst.notes ? ` — ${inst.notes}` : ''}
+                          </p>
+                        </div>
+                        <span className="font-extrabold text-emerald-600 shrink-0">
+                          + {formatRupiah(inst.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
+
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+              {detailItem.source !== 'INVOICE_PAYMENT' &&
+                detailItem.type === 'PEMASUKAN' &&
+                (detailItem.status === 'BELUM_BAYAR' || detailItem.status === 'SEBAGIAN') && (
+                  <button
+                    type="button"
+                    onClick={() => openPaymentModal(detailItem)}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl cursor-pointer"
+                  >
+                    Catat Pembayaran / Cicilan
+                  </button>
+                )}
+              {detailItem.source !== 'INVOICE_PAYMENT' &&
+                detailItem.type === 'PENGELUARAN' &&
+                detailItem.status === 'BELUM_BAYAR' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleToggleStatus(detailItem);
+                      setDetailItem(null);
+                    }}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl cursor-pointer"
+                  >
+                    Tandai Sudah Bayar
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => setDetailItem(null)}
@@ -747,6 +914,10 @@ export default function KeuanganPage() {
               onClick={() => {
                 setType('PENGELUARAN');
                 if (!EXPENSE_CATEGORIES.includes(category)) setCategory(EXPENSE_CATEGORIES[0]);
+                if (status === 'SEBAGIAN') {
+                  setStatus('BELUM_BAYAR');
+                  setPaidAmount('');
+                }
               }}
               className={`py-2.5 px-3 rounded-xl border font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 type === 'PENGELUARAN'
@@ -817,14 +988,46 @@ export default function KeuanganPage() {
               <label className="block font-semibold text-slate-700 mb-1">Status Pembayaran</label>
               <select
                 value={status}
-                onChange={(e) => setStatus(e.target.value as 'BELUM_BAYAR' | 'SUDAH_BAYAR')}
+                onChange={(e) => setStatus(e.target.value as 'BELUM_BAYAR' | 'SEBAGIAN' | 'SUDAH_BAYAR')}
                 className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-indigo-500"
               >
                 <option value="BELUM_BAYAR">Belum Bayar</option>
-                <option value="SUDAH_BAYAR">Sudah Bayar</option>
+                {type === 'PEMASUKAN' && <option value="SEBAGIAN">Dibayar Sebagian</option>}
+                <option value="SUDAH_BAYAR">Sudah Bayar (Lunas)</option>
               </select>
             </div>
           </div>
+
+          {type === 'PEMASUKAN' && status === 'SEBAGIAN' && (
+            <div className="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label className="block font-semibold text-sky-900 mb-1">
+                    Nominal Sudah Diterima (IDR) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max={Math.max(1, Number(amount) - 1)}
+                    value={paidAmount}
+                    onChange={(e) => setPaidAmount(e.target.value)}
+                    placeholder="Contoh: 1000000"
+                    className="w-full bg-white border border-sky-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-sky-100">
+                  <p className="text-[10px] font-semibold text-slate-400 uppercase">Sisa Belum Diterima</p>
+                  <p className="text-sm font-extrabold text-amber-600 mt-0.5">
+                    {formatRupiah(Math.max(0, (Number(amount) || 0) - (Number(paidAmount) || 0)))}
+                  </p>
+                </div>
+              </div>
+              <p className="text-[10px] text-sky-700">
+                Pembayaran sisa dapat dicatat secara bertahap melalui tombol &quot;Lunasi / Cicil&quot; pada daftar transaksi.
+              </p>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -864,8 +1067,17 @@ export default function KeuanganPage() {
                 className="w-4 h-4 rounded accent-[#7033F5]"
               />
               <Repeat className="w-3.5 h-3.5 text-[#7033F5]" />
-              <span className="font-bold text-slate-800">Aktifkan Transaksi Berulang (Recurring)</span>
+              <span className="font-bold text-slate-800">
+                {type === 'PEMASUKAN'
+                  ? 'Aktifkan Pemasukan Berulang (Recurring)'
+                  : 'Aktifkan Pengeluaran Berulang (Recurring)'}
+              </span>
             </label>
+            {type === 'PEMASUKAN' && (
+              <p className="text-[10px] text-slate-500">
+                Cocok untuk pemasukan rutin seperti retainer bulanan, langganan, atau maintenance klien.
+              </p>
+            )}
 
             {isRecurring && (
               <div className={`grid grid-cols-1 ${editingItem ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3 pt-1`}>
@@ -937,6 +1149,156 @@ export default function KeuanganPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal Catat Pembayaran Sebagian / Pelunasan (Khusus Pemasukan) */}
+      <Modal
+        isOpen={Boolean(paymentModalItem)}
+        onClose={() => setPaymentModalItem(null)}
+        title="Catat Pembayaran Pemasukan"
+        subtitle={
+          paymentModalItem
+            ? `${paymentModalItem.code} · ${paymentModalItem.title}`
+            : ''
+        }
+      >
+        {paymentModalItem && (
+          <form onSubmit={handleSubmitPartialPayment} className="space-y-4 text-xs">
+            <div className="grid grid-cols-3 gap-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+              <div>
+                <p className="text-[10px] text-slate-400 font-semibold uppercase">Total Tagihan</p>
+                <p className="font-extrabold text-slate-900 mt-0.5">
+                  {formatRupiah(paymentModalItem.amount)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-emerald-600 font-semibold uppercase">Sudah Diterima</p>
+                <p className="font-extrabold text-emerald-600 mt-0.5">
+                  {formatRupiah(paymentModalItem.paidAmount || 0)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-amber-600 font-semibold uppercase">Sisa Tagihan</p>
+                <p className="font-extrabold text-amber-600 mt-0.5">
+                  {formatRupiah(
+                    paymentModalItem.balanceAmount ??
+                      Math.max(0, paymentModalItem.amount - (paymentModalItem.paidAmount || 0))
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-semibold text-slate-700">Nominal Pembayaran (IDR) *</label>
+                <div className="flex items-center gap-1">
+                  {[
+                    { label: '25%', ratio: 0.25 },
+                    { label: '50%', ratio: 0.5 },
+                    { label: 'Lunasi 100%', ratio: 1 },
+                  ].map((opt) => {
+                    const rem = Math.max(
+                      0,
+                      paymentModalItem.balanceAmount ??
+                        paymentModalItem.amount - (paymentModalItem.paidAmount || 0)
+                    );
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => setPayAmount(String(Math.max(1, Math.round(rem * opt.ratio))))}
+                        className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-[10px] font-semibold text-slate-600 transition-colors cursor-pointer"
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <input
+                type="number"
+                required
+                min="1"
+                max={Math.max(
+                  1,
+                  Math.round(
+                    paymentModalItem.balanceAmount ??
+                      paymentModalItem.amount - (paymentModalItem.paidAmount || 0)
+                  )
+                )}
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Tanggal Pembayaran *</label>
+                <input
+                  type="date"
+                  required
+                  value={payDate}
+                  onChange={(e) => setPayDate(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Metode Pembayaran</label>
+                <select
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+                >
+                  {PAYMENT_METHODS.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">No. Referensi / Bukti</label>
+              <input
+                type="text"
+                value={payRef}
+                onChange={(e) => setPayRef(e.target.value)}
+                placeholder="Opsional (mis. TRF-DP-01)"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Catatan</label>
+              <textarea
+                rows={2}
+                value={payNotes}
+                onChange={(e) => setPayNotes(e.target.value)}
+                placeholder="Contoh: Pembayaran termin 1 / DP 50%"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPaymentModalItem(null)}
+                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-medium cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submittingPayment}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {submittingPayment ? 'Menyimpan...' : 'Simpan Pembayaran'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </AppShell>
   );

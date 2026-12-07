@@ -72,6 +72,8 @@ export async function POST(request: Request) {
             category: tpl.category,
             title: tpl.title,
             amount: tpl.amount,
+            paidAmount: 0,
+            balanceAmount: tpl.amount,
             transactionDate: txDate,
             status: CashflowStatus.BELUM_BAYAR,
             paidAt: null,

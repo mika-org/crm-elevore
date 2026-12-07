@@ -382,7 +382,7 @@ export default function QuotationsPage() {
                           <button
                             onClick={() => handleDownloadPdf(q)}
                             className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
-                            title="Unduh PDF Penawaran"
+                            title="Unduh PDF Surat Penawaran (A4)"
                           >
                             <Download className="w-4 h-4" />
                           </button>

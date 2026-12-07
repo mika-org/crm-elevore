@@ -96,3 +96,19 @@ export function calculateNextBillingDate(
 
   return new Date(targetYear, targetMonthIndex, clampedDay, 9, 0, 0, 0);
 }
+
+export function getCashflowPaymentBreakdown(cf: {
+  amount: number;
+  paidAmount?: number | null;
+  balanceAmount?: number | null;
+  status: string;
+}): { paidAmount: number; balanceAmount: number } {
+  const total = Math.max(0, Number(cf.amount) || 0);
+  if (cf.status === 'SUDAH_BAYAR') {
+    return { paidAmount: total, balanceAmount: 0 };
+  }
+  const rawPaid = Number(cf.paidAmount) || 0;
+  const paidAmount = Math.min(total, Math.max(0, rawPaid));
+  const balanceAmount = Math.max(0, total - paidAmount);
+  return { paidAmount, balanceAmount };
+}

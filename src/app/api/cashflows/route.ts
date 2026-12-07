@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { calculateNextBillingDate } from '@/lib/financial';
+import { calculateNextBillingDate, getCashflowPaymentBreakdown } from '@/lib/financial';
 import { CashflowStatus, CashflowType, PaymentMethod, RecurringInterval } from '@prisma/client';
 
 export async function GET(request: Request) {
@@ -17,7 +17,13 @@ export async function GET(request: Request) {
 
     const where: any = {};
     if (type && type !== 'ALL') where.type = type;
-    if (status && status !== 'ALL') where.status = status;
+    if (status && status !== 'ALL') {
+      if (status === 'UNPAID') {
+        where.status = { in: [CashflowStatus.BELUM_BAYAR, CashflowStatus.SEBAGIAN] };
+      } else {
+        where.status = status;
+      }
+    }
     if (recurring === 'true') where.isRecurring = true;
     if (search) {
       where.OR = [
@@ -33,11 +39,17 @@ export async function GET(request: Request) {
         where,
         include: {
           createdBy: { select: { id: true, name: true } },
+          installments: {
+            include: {
+              createdBy: { select: { id: true, name: true } },
+            },
+            orderBy: [{ paymentDate: 'desc' }, { createdAt: 'desc' }],
+          },
         },
         orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
       }),
       prisma.cashflow.findMany({
-        select: { type: true, status: true, amount: true },
+        select: { type: true, status: true, amount: true, paidAmount: true, balanceAmount: true },
       }),
       prisma.payment.findMany({
         include: {
@@ -62,6 +74,9 @@ export async function GET(request: Request) {
       category: 'Pembayaran Faktur',
       title: `Pembayaran Faktur ${p.invoice?.invoiceNumber || '-'} — ${p.invoice?.customer?.name || 'Pelanggan'}`,
       amount: p.amount,
+      paidAmount: p.amount,
+      balanceAmount: 0,
+      installments: [],
       transactionDate: p.paymentDate,
       paidAt: p.paymentDate,
       status: CashflowStatus.SUDAH_BAYAR,
@@ -97,7 +112,15 @@ export async function GET(request: Request) {
       : [];
 
     const cashflows = [
-      ...manualCashflows.map((c) => ({ ...c, source: 'CASHFLOW' as const })),
+      ...manualCashflows.map((c) => {
+        const { paidAmount, balanceAmount } = getCashflowPaymentBreakdown(c);
+        return {
+          ...c,
+          paidAmount,
+          balanceAmount,
+          source: 'CASHFLOW' as const,
+        };
+      }),
       ...filteredPayments,
     ].sort((a, b) => new Date(b.transactionDate).getTime() - new Date(a.transactionDate).getTime());
 
@@ -107,12 +130,13 @@ export async function GET(request: Request) {
     let belumBayarPemasukan = 0;
 
     for (const c of allManualCashflows) {
+      const { paidAmount, balanceAmount } = getCashflowPaymentBreakdown(c);
       if (c.type === CashflowType.PEMASUKAN) {
-        if (c.status === CashflowStatus.SUDAH_BAYAR) totalPemasukan += c.amount;
-        else belumBayarPemasukan += c.amount;
+        totalPemasukan += paidAmount;
+        belumBayarPemasukan += balanceAmount;
       } else {
-        if (c.status === CashflowStatus.SUDAH_BAYAR) totalPengeluaran += c.amount;
-        else belumBayarPengeluaran += c.amount;
+        totalPengeluaran += paidAmount;
+        belumBayarPengeluaran += balanceAmount;
       }
     }
 
@@ -143,6 +167,7 @@ export async function POST(request: Request) {
       category,
       title,
       amount,
+      paidAmount: rawPaidAmount,
       transactionDate,
       status,
       paymentMethod,
@@ -154,7 +179,8 @@ export async function POST(request: Request) {
       nextBillingDate,
     } = body;
 
-    if (!type || !title || Number(amount) <= 0) {
+    const totalAmount = Number(amount);
+    if (!type || !title || isNaN(totalAmount) || totalAmount <= 0) {
       return NextResponse.json(
         { error: 'Jenis transaksi, judul, dan nominal lebih dari 0 wajib diisi.' },
         { status: 400 }
@@ -162,8 +188,34 @@ export async function POST(request: Request) {
     }
 
     const parsedDate = transactionDate ? new Date(transactionDate) : new Date();
-    const finalStatus: CashflowStatus =
-      status === 'SUDAH_BAYAR' ? CashflowStatus.SUDAH_BAYAR : CashflowStatus.BELUM_BAYAR;
+    const isIncome = type === CashflowType.PEMASUKAN;
+
+    let finalStatus: CashflowStatus = CashflowStatus.BELUM_BAYAR;
+    let finalPaidAmount = 0;
+    let finalBalanceAmount = totalAmount;
+
+    if (status === 'SUDAH_BAYAR') {
+      finalStatus = CashflowStatus.SUDAH_BAYAR;
+      finalPaidAmount = totalAmount;
+      finalBalanceAmount = 0;
+    } else if (status === 'SEBAGIAN') {
+      if (!isIncome) {
+        return NextResponse.json(
+          { error: 'Pembayaran sebagian saat ini hanya didukung untuk Pemasukan.' },
+          { status: 400 }
+        );
+      }
+      const parsedPaid = Number(rawPaidAmount);
+      if (isNaN(parsedPaid) || parsedPaid <= 0 || parsedPaid >= totalAmount) {
+        return NextResponse.json(
+          { error: 'Nominal pembayaran sebagian harus lebih dari 0 dan kurang dari total nominal.' },
+          { status: 400 }
+        );
+      }
+      finalStatus = CashflowStatus.SEBAGIAN;
+      finalPaidAmount = parsedPaid;
+      finalBalanceAmount = Math.max(0, totalAmount - parsedPaid);
+    }
 
     const recurringEnabled = Boolean(isRecurring) && recurringInterval && recurringInterval !== 'NONE';
     const parsedBillingDay =
@@ -181,39 +233,72 @@ export async function POST(request: Request) {
     const prefix = type === 'PEMASUKAN' ? 'IN' : 'OUT';
     const code = `KAS-${prefix}-${yearMonth}-${String(count + 1).padStart(4, '0')}`;
 
-    const cashflow = await prisma.cashflow.create({
-      data: {
-        code,
-        type: type as CashflowType,
-        category: category || 'Operasional',
-        title: title.trim(),
-        amount: Number(amount),
-        transactionDate: parsedDate,
-        paidAt: finalStatus === CashflowStatus.SUDAH_BAYAR ? new Date() : null,
-        status: finalStatus,
-        paymentMethod: (paymentMethod as PaymentMethod) || PaymentMethod.TRANSFER_BANK,
-        referenceNumber: referenceNumber || null,
-        notes: notes || null,
-        isRecurring: recurringEnabled,
-        recurringInterval: recurringEnabled ? (recurringInterval as RecurringInterval) : RecurringInterval.NONE,
-        billingDay: parsedBillingDay,
-        nextBillingDate: computedNextBilling,
-        createdById: user.id,
-      },
-      include: {
-        createdBy: { select: { id: true, name: true } },
-      },
+    const cashflow = await prisma.$transaction(async (tx) => {
+      const created = await tx.cashflow.create({
+        data: {
+          code,
+          type: type as CashflowType,
+          category: category || 'Operasional',
+          title: title.trim(),
+          amount: totalAmount,
+          paidAmount: finalPaidAmount,
+          balanceAmount: finalBalanceAmount,
+          transactionDate: parsedDate,
+          paidAt: finalPaidAmount > 0 ? new Date() : null,
+          status: finalStatus,
+          paymentMethod: (paymentMethod as PaymentMethod) || PaymentMethod.TRANSFER_BANK,
+          referenceNumber: referenceNumber || null,
+          notes: notes || null,
+          isRecurring: recurringEnabled,
+          recurringInterval: recurringEnabled ? (recurringInterval as RecurringInterval) : RecurringInterval.NONE,
+          billingDay: parsedBillingDay,
+          nextBillingDate: computedNextBilling,
+          createdById: user.id,
+        },
+      });
+
+      // Jika pemasukan langsung dicatat dengan pembayaran sebagian, simpan cicilan awal
+      if (isIncome && finalStatus === CashflowStatus.SEBAGIAN && finalPaidAmount > 0) {
+        await tx.cashflowPayment.create({
+          data: {
+            cashflowId: created.id,
+            amount: finalPaidAmount,
+            paymentDate: parsedDate,
+            paymentMethod: (paymentMethod as PaymentMethod) || PaymentMethod.TRANSFER_BANK,
+            referenceNumber: referenceNumber || null,
+            notes: 'Pembayaran sebagian awal saat pencatatan pemasukan',
+            createdById: user.id,
+          },
+        });
+      }
+
+      return tx.cashflow.findUnique({
+        where: { id: created.id },
+        include: {
+          createdBy: { select: { id: true, name: true } },
+          installments: {
+            include: { createdBy: { select: { id: true, name: true } } },
+            orderBy: [{ paymentDate: 'desc' }, { createdAt: 'desc' }],
+          },
+        },
+      });
     });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: user.id,
-        action: 'CREATE_CASHFLOW',
-        entity: 'Cashflow',
-        entityId: cashflow.id,
-        details: `Mencatat ${cashflow.type} "${cashflow.title}" (${cashflow.code}) sebesar Rp ${cashflow.amount.toLocaleString('id-ID')}.`,
-      },
-    });
+    if (cashflow) {
+      await prisma.auditLog.create({
+        data: {
+          userId: user.id,
+          action: 'CREATE_CASHFLOW',
+          entity: 'Cashflow',
+          entityId: cashflow.id,
+          details: `Mencatat ${cashflow.type} "${cashflow.title}" (${cashflow.code}) sebesar Rp ${cashflow.amount.toLocaleString('id-ID')}${
+            finalStatus === CashflowStatus.SEBAGIAN
+              ? ` (dibayar sebagian Rp ${finalPaidAmount.toLocaleString('id-ID')})`
+              : ''
+          }.`,
+        },
+      });
+    }
 
     return NextResponse.json({ success: true, cashflow }, { status: 201 });
   } catch (error) {
